@@ -206,7 +206,9 @@ def test_two_tuple_defaults_to_the_default_arm() -> None:
 
 def test_unknown_variant_fails_at_resolve_as_render_error() -> None:
     comp = Composition()
+    comp.append(GREET, Named(name="Ok"))  # a good entry before the failing one
     comp.append(WITH_VARIANT, Named(name="Fa"), variant="nonexistent")
+    # resolve() must raise; it must not return the successfully rendered prefix.
     with pytest.raises(PromptRenderError):
         comp.resolve()
 

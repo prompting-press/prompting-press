@@ -872,6 +872,41 @@ trusted = true
 
     // ── spec 013 T002/T003: reveal_render_detail flag ─────────────────────────
 
+    /// T002 (a): flag on vs off produces byte-identical output on the SUCCESS path (SC-005).
+    /// Agreement is enforced at construction so post-construction render errors are rare;
+    /// the reveal seam is unit-tested in error.rs (T001). Here we confirm the flag has no
+    /// effect on the success path.
+    #[test]
+    fn reveal_flag_does_not_change_success_path() {
+        #[derive(serde::Serialize, garde::Validate)]
+        struct V {
+            #[garde(length(min = 1))]
+            name: String,
+        }
+        let vars = V {
+            name: "Ada".to_string(),
+        };
+        let p = make_prompt();
+
+        let r_false = p
+            .render(&vars, None, &GuardConfig::default(), false)
+            .expect("render with false must succeed");
+        let r_true = p
+            .render(&vars, None, &GuardConfig::default(), true)
+            .expect("render with true must succeed");
+
+        // SC-005: text and both hashes are byte-identical regardless of the flag.
+        assert_eq!(r_false.text, r_true.text, "text must be byte-identical");
+        assert_eq!(
+            r_false.template_hash, r_true.template_hash,
+            "template_hash must be byte-identical"
+        );
+        assert_eq!(
+            r_false.render_hash, r_true.render_hash,
+            "render_hash must be byte-identical"
+        );
+    }
+
     /// T003: validation errors are unchanged by the reveal flag (validation uses
     /// `ConsumerError::from`, not `from_kernel_revealing` — the kernel is never reached).
     #[test]

@@ -10,8 +10,6 @@ fixture.
 
 from __future__ import annotations
 
-from pydantic import BaseModel
-
 from prompting_press import MergeStrategy, Prompt
 
 BASE_DEF = {
@@ -22,27 +20,6 @@ BASE_DEF = {
         "extraction": {"type": "string", "trusted": True},
     },
 }
-
-NAMED_DEF = {
-    "name": "simple",
-    "role": "user",
-    "body": "Hi {{ name }}",
-    "variables": {"name": {"type": "string", "trusted": True}},
-}
-
-
-class Named(BaseModel):
-    name: str
-
-
-class ExtVars(BaseModel):
-    extraction: str
-
-
-class MergedVars(BaseModel):
-    extraction: str
-    sentiment: str
-
 
 # ─── MERGE — unions variables ─────────────────────────────────────────────────
 

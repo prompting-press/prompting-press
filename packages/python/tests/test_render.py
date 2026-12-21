@@ -21,6 +21,7 @@ two. Tests assert `.text` is body-only and `.guard` stands apart.
 from __future__ import annotations
 
 import re
+import traceback
 
 import pydantic
 import pytest
@@ -226,6 +227,18 @@ def test_validation_error_is_not_a_pydantic_error() -> None:
 # --------------------------------------------------------------------------------------
 
 
+def _assert_secret_absent(exc: PromptingPressError, secret: str) -> None:
+    """SEC-004-PY: the secret is absent from str, repr, every row, and the traceback."""
+    assert secret not in str(exc), f"str(exc) leaked the secret: {exc}"
+    assert secret not in repr(exc), "repr(exc) leaked the secret"
+    for row in exc.errors:
+        assert secret not in row.field, f"row.field leaked the secret: {row.field}"
+        assert secret not in row.code, f"row.code leaked the secret: {row.code}"
+        assert secret not in row.message, f"row.message leaked the secret: {row.message}"
+    rendered_traceback = "".join(traceback.format_exception(exc))
+    assert secret not in rendered_traceback, "the traceback leaked the secret"
+
+
 def test_rejected_sensitive_input_is_not_leaked() -> None:
     secret = "sk-super-secret-token-9f8a7b6c5d4e"
     p = Prompt(
@@ -240,12 +253,9 @@ def test_rejected_sensitive_input_is_not_leaked() -> None:
         p.render(Secretful, data={"token": secret})
 
     exc = excinfo.value
-    # Neither str(exc) nor any row message may contain the rejected value — only the
-    # validator's own value-free `msg` is copied across (SEC-004-PY copies `msg`, never
-    # pydantic's `input`/`ctx`).
-    assert secret not in str(exc), f"str(exc) leaked the secret: {exc}"
-    for row in exc.errors:
-        assert secret not in row.message, f"row message leaked the secret: {row.message}"
+    # No surface of the exception may contain the rejected value — only the validator's own
+    # value-free `msg` is copied across (SEC-004-PY copies `msg`, never pydantic's `input`/`ctx`).
+    _assert_secret_absent(exc, secret)
     # Positive check: the value-free validator message survives.
     assert any("forbidden prefix" in row.message for row in exc.errors)
 
@@ -272,11 +282,7 @@ def test_secret_in_a_kernel_render_error_is_not_leaked() -> None:
         p.render(Secret, data={"token": secret})
 
     exc = excinfo.value
-    assert secret not in str(exc), f"str(exc) leaked the secret: {exc}"
-    assert secret not in repr(exc), "repr(exc) leaked the secret"
-    for row in exc.errors:
-        assert secret not in row.message, f"row leaked the secret: {row.message}"
-        assert secret not in row.field, f"row.field leaked the secret: {row.field}"
+    _assert_secret_absent(exc, secret)
     # The scrub replaces the value-bearing detail with the consumer's fixed message + code.
     assert [r.code for r in exc.errors] == ["render"], [r.code for r in exc.errors]
     assert any(r.message == "render error" for r in exc.errors)
