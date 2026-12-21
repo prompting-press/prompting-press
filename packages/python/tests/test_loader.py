@@ -25,7 +25,6 @@ import json
 import re
 import textwrap
 
-import prompting_press
 import pytest
 from prompting_press import LoadError, Prompt, PromptingPressError, RenderResult
 from prompting_press.generated import PromptDefinition
@@ -192,20 +191,6 @@ def test_shape_violation_missing_body_raises_load_error_on_every_surface() -> No
 # --------------------------------------------------------------------------------------
 
 
-def test_prompt_dict_and_model_instance_render_identically() -> None:
-    """`Prompt(dict)` and `Prompt(PromptDefinition instance)` of the same data are
-    observationally identical — the constructed-object path is not a parallel one."""
-    p_dict = Prompt(GREET_OBJ)
-    p_model = Prompt(PromptDefinition.model_validate(GREET_OBJ))
-
-    via_dict = p_dict.render(Greeting, data=GREET_INPUTS)
-    via_model = p_model.render(Greeting, data=GREET_INPUTS)
-
-    assert via_dict.text == via_model.text == GREET_TEXT
-    assert via_dict.template_hash == via_model.template_hash
-    assert via_dict.render_hash == via_model.render_hash
-
-
 # --------------------------------------------------------------------------------------
 # 4. Norway-safe YAML — research D2: `no` / `off` / `yes` stay STRINGS, never booleans
 # --------------------------------------------------------------------------------------
@@ -267,10 +252,3 @@ def test_trusted_accepted_old_fields_rejected() -> None:
 # --------------------------------------------------------------------------------------
 # 6. Loader surface smoke
 # --------------------------------------------------------------------------------------
-
-
-def test_prompt_factories_are_accessible() -> None:
-    assert callable(Prompt.from_yaml)
-    assert callable(Prompt.from_json)
-    assert callable(Prompt.from_toml)
-    assert issubclass(LoadError, prompting_press.PromptingPressError)

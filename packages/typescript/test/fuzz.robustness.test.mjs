@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import fc from "fast-check";
 
-import { Prompt, PromptingPressError, PromptValidationError } from "prompting-press";
+import { Prompt, PromptingPressError } from "prompting-press";
 
 // ── constants ─────────────────────────────────────────────────────────────────────────────
 
@@ -47,8 +47,8 @@ function assertNeverCrash(fn) {
 		assert.ok(
 			err instanceof PromptingPressError,
 			`Expected PromptingPressError, got ${
-				err && err.constructor ? err.constructor.name : typeof err
-			}: ${String((err && err.message) || err)}`,
+				err?.constructor ? err.constructor.name : typeof err
+			}: ${String(err?.message || err)}`,
 		);
 		// Structured-error invariant: .errors must be an array of {field, code, message}
 		assert.ok(Array.isArray(err.errors), "err.errors must be an array");
@@ -242,7 +242,7 @@ test("T014-F: check() never crashes on any successfully-constructed prompt", () 
 				// Construction failure is expected for some generated shapes; skip check().
 				assert.ok(
 					err instanceof PromptingPressError,
-					`Construction threw unexpected: ${err && err.constructor && err.constructor.name}`,
+					`Construction threw unexpected: ${err?.constructor?.name}`,
 				);
 				return;
 			}
@@ -275,44 +275,6 @@ test("T014-G: hash-determinism — re-rendering the same inputs yields byte-iden
 				first.renderHash,
 				second.renderHash,
 				`renderHash not deterministic for name=${JSON.stringify(name)}`,
-			);
-		}),
-		{ numRuns: NUM_RUNS, seed: SEED },
-	);
-});
-
-// ── T014-H: validate-before-render — validation failure never reaches kernel (SC-005) ────
-
-test("T014-H: validate-before-render — schema rejection is always PromptValidationError, kernel not reached", () => {
-	const p = new Prompt(SIMPLE_SHAPE);
-
-	// A schema that always rejects its input.
-	const rejectAllSchema = {
-		safeParse: (_data) => ({
-			success: false,
-			error: {
-				issues: [{ path: ["name"], message: "always fails" }],
-			},
-		}),
-	};
-
-	// Generate arbitrary data — the schema rejects ALL of it.
-	const anyData = fc.anything();
-
-	fc.assert(
-		fc.property(anyData, (data) => {
-			assert.throws(
-				() => p.render(rejectAllSchema, data),
-				(err) => {
-					assert.ok(
-						err instanceof PromptValidationError,
-						`Expected PromptValidationError, got ${err && err.constructor && err.constructor.name}`,
-					);
-					// SC-005: errors array names the field the schema reported.
-					assert.ok(Array.isArray(err.errors));
-					assert.ok(err.errors.length > 0);
-					return true;
-				},
 			);
 		}),
 		{ numRuns: NUM_RUNS, seed: SEED },

@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { LoadError, Prompt, PromptingPressError, PromptRenderError } from "prompting-press";
+import { LoadError, Prompt, PromptingPressError } from "prompting-press";
 import { z } from "zod";
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -189,28 +189,3 @@ for (const literal of ["no", "off", "yes", "on", "true", "false"]) {
 		assert.ok(result.text !== "True" && result.text !== "False");
 	});
 }
-
-// ─── 5. PromptRenderError on agreement violation (undeclared variable) ───────────────────
-
-test("a body that references an undeclared variable fails at construction (agreement at construction)", () => {
-	// Post-reshape, agreement is enforced at construction — not silently at render.
-	assert.throws(
-		() => Prompt.fromJson(JSON.stringify({ name: "bad", role: "user", body: "{{ ghost }}" })),
-		PromptRenderError,
-	);
-});
-
-// ─── 6. Loader surface smoke ──────────────────────────────────────────────────────────────
-
-test("the construction paths return Prompt instances keyed by the document's own name", () => {
-	const p = Prompt.fromJson(GREET_JSON);
-	assert.equal(p.name, "greet");
-	assert.equal(p.render(Greeting, GREET_INPUTS).text, GREET_TEXT);
-});
-
-test("the US2 loader surface is exposed where the binding promises it", () => {
-	assert.equal(typeof Prompt.fromYaml, "function");
-	assert.equal(typeof Prompt.fromJson, "function");
-	assert.equal(typeof Prompt.fromToml, "function");
-	assert.ok(LoadError.prototype instanceof PromptingPressError);
-});

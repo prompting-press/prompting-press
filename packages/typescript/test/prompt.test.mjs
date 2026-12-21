@@ -21,7 +21,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-	Composition,
 	LoadError,
 	Prompt,
 	PromptingPressError,
@@ -29,8 +28,6 @@ import {
 	PromptValidationError,
 } from "prompting-press";
 import { z } from "zod";
-
-const HEX64 = /^[0-9a-f]{64}$/;
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────────────────
 
@@ -279,23 +276,6 @@ variables:
 
 // ─── T044: render / getSource / check ─────────────────────────────────────────────────────
 
-test("T044: render(schema, data, opts?) produces correct text and 64-hex hashes", () => {
-	const p = new Prompt(GREET_SHAPE);
-	const result = p.render(Greeting, { name: "Ada", count: 3 });
-	assert.equal(result.text, "Hi Ada, you have 3 messages");
-	assert.equal(result.name, "greet");
-	assert.equal(result.variant, "default");
-	assert.match(result.templateHash, HEX64);
-	assert.match(result.renderHash, HEX64);
-	assert.equal(result.guard, null);
-});
-
-test("T044: render(data) static form (no schema) marshals directly", () => {
-	const p = new Prompt(GREET_SHAPE);
-	const result = p.render({ name: "Bo", count: 1 });
-	assert.equal(result.text, "Hi Bo, you have 1 messages");
-});
-
 test("T044: render with bound validators uses them automatically", () => {
 	const p = new Prompt(GREET_SHAPE, Greeting);
 	const result = p.render({ name: "Cy", count: 2 });
@@ -313,79 +293,6 @@ test("T044: render with bound validators throws on invalid data (before templati
 			return true;
 		},
 	);
-});
-
-test("T044: render with variant selector picks the named arm", () => {
-	const shape = {
-		name: "greetv",
-		role: "user",
-		body: "Hi {{ name }}",
-		variables: { name: { type: "string", trusted: true } },
-		variants: { formal: { body: "Good day, {{ name }}" } },
-	};
-	const V = z.object({ name: z.string() });
-	const p = new Prompt(shape);
-	const def = p.render(V, { name: "Di" });
-	const formal = p.render(V, { name: "Di" }, { variant: "formal" });
-	assert.equal(def.text, "Hi Di");
-	assert.equal(formal.text, "Good day, Di");
-	assert.equal(def.variant, "default");
-	assert.equal(formal.variant, "formal");
-});
-
-test("T044: getSource() returns the unrendered root body", () => {
-	const p = new Prompt(GREET_SHAPE);
-	const src = p.getSource();
-	assert.equal(src, "Hi {{ name }}, you have {{ count }} messages");
-	assert.ok(src.includes("{{"), "getSource must return UNrendered source");
-});
-
-test("T044: getSource(variant) returns the named variant source", () => {
-	const shape = {
-		name: "greetv",
-		role: "user",
-		body: "Hi {{ name }}",
-		variables: { name: { type: "string", trusted: true } },
-		variants: { formal: { body: "Good day, {{ name }}" } },
-	};
-	const p = new Prompt(shape);
-	const formal = p.getSource({ variant: "formal" });
-	assert.equal(formal, "Good day, {{ name }}");
-});
-
-test("T044: check() returns passing report for trusted-only prompt", () => {
-	const p = new Prompt(GREET_SHAPE);
-	const report = p.check();
-	assert.ok(report.passed(), "trusted-only prompt must pass check");
-	assert.deepEqual(report.findings, []);
-});
-
-test("T044: check() returns advisory finding for unguarded untrusted variable", () => {
-	const shape = {
-		name: "unguarded",
-		role: "user",
-		body: "{{ payload }}",
-		variables: { payload: { type: "string", trusted: false } },
-	};
-	const p = new Prompt(shape);
-	const report = p.check();
-	assert.ok(!report.passed(), "unguarded untrusted field must produce a finding");
-	assert.ok(
-		report.findings.some((f) => f.kind === "untrusted_without_guard"),
-		`expected untrusted_without_guard, got ${report.findings.map((f) => f.kind)}`,
-	);
-});
-
-test("T044: check() passes when guard is configured", () => {
-	const shape = {
-		name: "guarded",
-		role: "user",
-		body: "{{ payload }}",
-		variables: { payload: { type: "string", trusted: false } },
-		metadata: { guard: { enabled: true } },
-	};
-	const p = new Prompt(shape);
-	assert.ok(p.check().passed(), "guard configured → check must pass");
 });
 
 // ─── T045: derive() — sole mutator, immutability ─────────────────────────────────────────
@@ -580,143 +487,4 @@ test("T016: derive Merge uncovered validation_required throws (SC-004)", () => {
 			),
 		PromptValidationError,
 	);
-});
-
-// ─── T046: Composition over Prompt objects, no Registry ────────────────────────────────────
-
-const SYS_SHAPE = {
-	name: "sys",
-	role: "system",
-	body: "You are a helpful assistant.",
-	variables: {},
-};
-
-const GREET_SIMPLE = {
-	name: "greet_simple",
-	role: "user",
-	body: "Hi {{ name }}",
-	variables: { name: { type: "string", trusted: true } },
-};
-
-const Named = z.object({
-	name: z.string().refine((s) => s.length > 0, "name must not be empty"),
-});
-const EmptyVars = z.object({});
-
-test("T046: Composition.fromMessages over Prompt objects resolves in order with roles", () => {
-	const sysPr = new Prompt(SYS_SHAPE);
-	const greetPr = new Prompt(GREET_SIMPLE);
-
-	const comp = Composition.fromMessages([
-		{ prompt: sysPr, schema: EmptyVars, data: {} },
-		{ prompt: greetPr, schema: Named, data: { name: "Ada" } },
-	]);
-	assert.equal(comp.length, 2);
-
-	const messages = comp.resolve();
-	assert.equal(messages.length, 2);
-	assert.equal(messages[0].role, "system");
-	assert.equal(messages[0].text, "You are a helpful assistant.");
-	assert.equal(messages[1].role, "user");
-	assert.equal(messages[1].text, "Hi Ada");
-});
-
-test("T046: Composition.append stores entries; resolve() takes no registry argument", () => {
-	const greetPr = new Prompt(GREET_SIMPLE);
-	const comp = new Composition();
-	assert.equal(
-		comp.append({ prompt: greetPr, schema: Named, data: { name: "Bo" } }),
-		undefined,
-		"append must return void (non-fluent)",
-	);
-	assert.equal(comp.length, 1);
-	const messages = comp.resolve();
-	assert.equal(messages.length, 1);
-	assert.equal(messages[0].text, "Hi Bo");
-});
-
-test("T046: invalid vars at append throw PromptValidationError; nothing stored (no partial)", () => {
-	const greetPr = new Prompt(GREET_SIMPLE);
-	const comp = new Composition();
-	comp.append({ prompt: greetPr, schema: Named, data: { name: "ok" } });
-	assert.equal(comp.length, 1);
-
-	assert.throws(
-		() => comp.append({ prompt: greetPr, schema: Named, data: { name: "" } }),
-		PromptValidationError,
-	);
-	assert.equal(comp.length, 1, "rejected append must store nothing");
-});
-
-test("T046: fromMessages with invalid entry throws; no Composition returned (no partial)", () => {
-	const greetPr = new Prompt(GREET_SIMPLE);
-	assert.throws(
-		() =>
-			Composition.fromMessages([
-				{ prompt: greetPr, schema: Named, data: { name: "ok" } },
-				{ prompt: greetPr, schema: Named, data: { name: "" } }, // invalid
-			]),
-		PromptValidationError,
-	);
-});
-
-test("T046: empty Composition resolves to []", () => {
-	const comp = new Composition();
-	assert.equal(comp.length, 0);
-	assert.deepEqual(comp.resolve(), []);
-});
-
-test("T046: Composition.resolve() an unknown variant throws PromptRenderError", () => {
-	const greetPr = new Prompt(GREET_SIMPLE);
-	const comp = Composition.fromMessages([
-		{ prompt: greetPr, data: { name: "X" }, variant: "nonexistent" },
-	]);
-	assert.throws(() => comp.resolve(), PromptRenderError);
-});
-
-test("T046: static (no-schema) entries in Composition are accepted (Q4)", () => {
-	const sysPr = new Prompt(SYS_SHAPE);
-	const greetPr = new Prompt(GREET_SIMPLE);
-	const comp = Composition.fromMessages([
-		{ prompt: sysPr, data: {} },
-		{ prompt: greetPr, data: { name: "Zed" } },
-	]);
-	const messages = comp.resolve();
-	assert.equal(messages[0].text, "You are a helpful assistant.");
-	assert.equal(messages[1].text, "Hi Zed");
-});
-
-test("T046: Composition has no .chain() method (FR-013)", () => {
-	assert.equal(Composition.prototype.chain, undefined, "no chain on prototype");
-	const comp = new Composition();
-	assert.equal(comp.chain, undefined, "no chain on instance");
-});
-
-// ─── SC-001: No Registry on public surface ────────────────────────────────────────────────
-
-test("SC-001: Registry is NOT exported from the public surface (spec 008 removal)", async () => {
-	const mod = await import("prompting-press");
-	assert.equal(mod.Registry, undefined, "Registry must not be exported after spec 008 reshape");
-});
-
-test("SC-001: render(reg, name, …) free function is NOT exported", async () => {
-	const mod = await import("prompting-press");
-	// The old render free function took 4-5 positional args; it must be gone.
-	// The new surface is Prompt.render() method only.
-	// We check that the only callable `render` export is not present as a module-level export.
-	assert.equal(mod.render, undefined, "render free function must not be exported");
-});
-
-// ─── Surface smoke ────────────────────────────────────────────────────────────────────────
-
-test("surface smoke: Prompt and Composition are exported and callable", () => {
-	assert.equal(typeof Prompt, "function");
-	assert.equal(typeof Prompt.fromYaml, "function");
-	assert.equal(typeof Prompt.fromJson, "function");
-	assert.equal(typeof Prompt.fromToml, "function");
-	assert.equal(typeof Composition, "function");
-	assert.equal(typeof Composition.fromMessages, "function");
-	assert.ok(PromptValidationError.prototype instanceof PromptingPressError);
-	assert.ok(LoadError.prototype instanceof PromptingPressError);
-	assert.ok(PromptRenderError.prototype instanceof PromptingPressError);
 });

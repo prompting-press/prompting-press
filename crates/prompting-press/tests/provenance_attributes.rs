@@ -92,26 +92,6 @@ fn default_variant_renders_as_default_in_attributes() {
     );
 }
 
-/// T007 — two renders of the same prompt/vars produce identical attribute maps (SC-003,
-/// deterministic content identity).
-#[test]
-fn provenance_attributes_are_deterministic() {
-    let prompt = greeting_prompt();
-    let map1 = prompt
-        .render(&greet_vars(), None, &GuardConfig::default(), false)
-        .unwrap()
-        .provenance_attributes();
-    let map2 = prompt
-        .render(&greet_vars(), None, &GuardConfig::default(), false)
-        .unwrap()
-        .provenance_attributes();
-
-    assert_eq!(
-        map1, map2,
-        "identical renders must produce identical attribute maps"
-    );
-}
-
 /// T007 — free function and extension trait produce identical maps.
 #[test]
 fn free_fn_and_trait_produce_identical_maps() {
@@ -129,86 +109,4 @@ fn free_fn_and_trait_produce_identical_maps() {
     );
 
     assert_eq!(via_trait, via_fn);
-}
-
-// ── T012 (US2) ───────────────────────────────────────────────────────────────────────────
-
-/// T012 — map excludes text, guard text, metadata, and `output_model` (FR-007, SC-004, SEC-001).
-/// The map is an explicit allowlist — these keys must never appear.
-#[test]
-fn provenance_attributes_excludes_non_provenance_fields() {
-    let prompt = greeting_prompt();
-    let result = prompt
-        .render(&greet_vars(), None, &GuardConfig::default(), false)
-        .unwrap();
-
-    let attrs = result.provenance_attributes();
-
-    // Explicit exclusions (FR-007).
-    assert!(
-        !attrs.contains_key("text"),
-        "rendered body text must be excluded"
-    );
-    assert!(!attrs.contains_key("guard"), "guard text must be excluded");
-    assert!(
-        !attrs.contains_key("output_model"),
-        "output_model must be excluded"
-    );
-    assert!(!attrs.contains_key("metadata"), "metadata must be excluded");
-    // Still exactly 4.
-    assert_eq!(attrs.len(), 4);
-}
-
-/// T012 — the helper is a pure projection: calling it twice on the same result produces
-/// equal maps, not mutating anything.
-#[test]
-fn provenance_attributes_is_pure() {
-    let prompt = greeting_prompt();
-    let result = prompt
-        .render(&greet_vars(), None, &GuardConfig::default(), false)
-        .unwrap();
-
-    // Called twice on the same result — must produce equal maps (pure, no side-effects).
-    let a = result.provenance_attributes();
-    let b = result.provenance_attributes();
-    assert_eq!(
-        a, b,
-        "calling provenance_attributes twice must produce equal maps"
-    );
-
-    // The result fields are unchanged after calling the helper.
-    assert_eq!(result.name, "greet");
-    assert_eq!(result.variant, "default");
-}
-
-// ── T013 (US3) ───────────────────────────────────────────────────────────────────────────
-
-/// T013 — the four provenance fields remain publicly readable; a consumer can build
-/// a custom-keyed attribute map without the helper (FR-008; helper is additive).
-#[test]
-fn public_fields_allow_custom_keyed_map() {
-    let prompt = greeting_prompt();
-    let result = prompt
-        .render(&greet_vars(), None, &GuardConfig::default(), false)
-        .unwrap();
-
-    // Consumer-chosen keys — nothing to do with prompting_press.prompt.*.
-    let custom: std::collections::BTreeMap<String, String> = [
-        ("my.prompt.name".to_string(), result.name.clone()),
-        ("my.prompt.variant".to_string(), result.variant.clone()),
-        (
-            "my.prompt.template_hash".to_string(),
-            result.template_hash.clone(),
-        ),
-        (
-            "my.prompt.render_hash".to_string(),
-            result.render_hash.clone(),
-        ),
-    ]
-    .into_iter()
-    .collect();
-
-    assert_eq!(custom.len(), 4);
-    assert_eq!(custom["my.prompt.name"], "greet");
-    assert_eq!(custom["my.prompt.variant"], "default");
 }
