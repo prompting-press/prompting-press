@@ -1,0 +1,36 @@
+version: '3.55'
+
+tasks:
+  default:
+    cmds:
+      - cmd: task --list-all
+        silent: true
+
+  test:
+    desc: Run tests
+    cmds:
+      - cmd: 'echo "TODO: configure test command"'
+        silent: true
+
+  lint:
+    desc: Lint and format
+    cmds:
+      - pre-commit run --all-files
+
+  build:
+    desc: Build
+    cmds:
+      - cmd: 'echo "TODO: configure build command"'
+        silent: true
+
+  dev:
+    desc: Start dev server
+    cmds:
+      - cmd: 'echo "TODO: configure dev command"'
+        silent: true
+
+  clean:
+    desc: Clean build artifacts
+    cmds:
+      - cmd: 'echo "TODO: configure clean command"'
+        silent: true

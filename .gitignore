@@ -375,3 +375,4 @@ packages/typescript/THIRD-PARTY-LICENSES.md
 # apm compile emits GEMINI.md by default, but Gemini is not a configured agent
 # target for this project (dropped pre-spec-002). Ignore the stray artifact.
 GEMINI.md
+.task/

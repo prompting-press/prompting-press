@@ -1,0 +1,56 @@
+version: '3.55'
+
+tasks:
+  default:
+    cmds:
+      - cmd: task --list-all
+        silent: true
+
+  test:
+    desc: 'Run the full test suite: bash (Bats), cross-platform parity (Bats), PowerShell (Pester)'
+    cmds:
+      - task: test-bash
+      - task: test-parity
+      - task: test-powershell
+
+  test-bash:
+    desc: Bash unit tests for load-config (Bats)
+    cmds:
+      - bats tests/bash/load-config.bats
+
+  test-parity:
+    desc: Cross-platform JSON parity (bash vs PowerShell) — requires pwsh
+    cmds:
+      - bats tests/parity/parity.bats
+
+  test-powershell:
+    desc: PowerShell unit tests for load-config (Pester) — skipped if pwsh/Pester absent
+    cmds:
+      - cmd: |
+          command -v pwsh >/dev/null 2>&1 && \
+              pwsh -NoProfile -Command '$c=New-PesterConfiguration; $c.Run.Path="tests/powershell/load-config.Tests.ps1"; $c.Run.Exit=$true; $c.TestDrive.Enabled=$false; $c.Output.Verbosity="Detailed"; Invoke-Pester -Configuration $c' \
+              || echo "pwsh not found — skipping Pester (runs in CI on Windows)"
+        silent: true
+
+  lint:
+    desc: Lint and format
+    cmds:
+      - pre-commit run --all-files
+
+  build:
+    desc: Build
+    cmds:
+      - cmd: 'echo "TODO: configure build command"'
+        silent: true
+
+  dev:
+    desc: Start dev server
+    cmds:
+      - cmd: 'echo "TODO: configure dev command"'
+        silent: true
+
+  clean:
+    desc: Clean build artifacts
+    cmds:
+      - cmd: 'echo "TODO: configure clean command"'
+        silent: true
