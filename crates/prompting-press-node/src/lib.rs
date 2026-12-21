@@ -23,8 +23,7 @@
 //! - [`render`] — marshal → kernel-direct render + `getSource` (US1; validation is the TS facade's).
 //! - [`check`] — [`CheckReport`] / [`Finding`] napi types (US3); the live lint path is
 //!   `NapiPrompt::check_prompt` in [`prompt`].
-//! - [`compose`] — the binding-owned `Composition` / `Message` types: marshal each (already
-//!   TS-validated) entry, then a kernel-direct resolve loop (US4).
+//! - [`compose`] — the `Message` napi object the TS facade's `Composition` resolves to (US4).
 //!
 //! ## Registration
 //!

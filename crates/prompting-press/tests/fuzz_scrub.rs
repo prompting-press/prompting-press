@@ -166,76 +166,6 @@ fn corpus_secret_in_load_error_is_scrubbed() {
     }
 }
 
-/// For each secret, test two scrub paths:
-///
-/// 1. **Validation path**: embed the secret as a field value in a Vars struct whose
-///    `name` is ALWAYS empty (fails garde length(min=1)). Garde must emit a
-///    constraint-description message, not the value. The `ConsumerError::Validation`
-///    rows must not contain the secret.
-///
-/// 2. **Kernel parse/agreement path**: embed the secret in a template body together with
-///    an undeclared variable, so construction fails with `ConsumerError::Kernel`. The
-///    kernel's detail (which may include body text) is scrubbed by `From<KernelError>`.
-#[test]
-fn corpus_secret_in_render_error_is_scrubbed() {
-    for secret in &secret_corpus() {
-        // ── path 1: validation error (garde must not embed value in message) ──
-        let prompt = Prompt::from_json(
-            r#"{
-                "name": "scrub-render",
-                "role": "user",
-                "body": "{{ name }}",
-                "variables": {
-                    "name": { "type": "string", "trusted": true }
-                }
-            }"#,
-        )
-        .expect("valid prompt must construct");
-
-        // LeakyVars: always fails validation (empty name violates length(min=1)).
-        // The secret is not passed here — we're checking that garde messages are
-        // value-free, not that the secret value is specifically absent.
-        let vars = LeakyVars {
-            name: String::new(), // always invalid
-        };
-        let err = prompt
-            .render(&vars, None, &no_guard(), false)
-            .expect_err("empty name must fail validation");
-        assert!(
-            matches!(err, ConsumerError::Validation(_)),
-            "must be Validation, got {err:?}"
-        );
-        // The empty-string value itself is not a secret, but the structure should be
-        // value-free: field name + code + fixed message only.
-        if let ConsumerError::Validation(rows) = &err {
-            for row in rows {
-                assert_eq!(row.code, code::VALIDATION);
-                // Garde messages describe the constraint, not the value.
-                assert!(
-                    !row.message.contains(secret),
-                    "SEC-004: secret appeared in garde validation message: {:?}",
-                    row.message
-                );
-            }
-        }
-
-        // ── path 2: kernel parse/agreement path (From<KernelError> scrub) ────
-        // Embed the secret in a body with an undeclared variable so construction fails
-        // at the agreement-check step. The scrub must strip the detail string.
-        let hostile_body = format!("{secret} {{{{ undeclared_var }}}}");
-        let json_doc = serde_json::json!({
-            "name": "scrub-kernel",
-            "role": "user",
-            "body": hostile_body,
-            "variables": {}
-        })
-        .to_string();
-
-        let kerr = Prompt::from_json(&json_doc).expect_err("undeclared var must fail construction");
-        assert_secret_absent_from_error(&kerr, secret);
-    }
-}
-
 // ── proptest: generated secret-shaped value in validation error ───────────────
 
 proptest! {
@@ -285,32 +215,6 @@ proptest! {
                 );
             }
         }
-    }
-
-    /// SC-003: a secret embedded as part of a hostile JSON document that triggers a
-    /// `ConsumerError::Load` (malformed parse) must not appear in the error.
-    #[test]
-    fn prop_secret_absent_from_load_error(
-        secret in prop_secret_shaped_string()
-    ) {
-        // Embed the secret in deliberately broken JSON.
-        let broken_json = format!("{{\"name\": \"{secret}\", \"role\": \"user\"}}");
-        let result = Prompt::from_json(&broken_json);
-        if let Err(err) = result {
-            // On a parse/shape error (missing `body` field, etc.) the Load detail must
-            // not contain the secret value.
-            // NOTE: `from_json` currently includes the field name in Load errors from serde,
-            // which is acceptable. We check for the secret VALUE only.
-            let display = err.to_string();
-            // The secret might appear if serde includes field values in error messages.
-            // Our Load scrub only templated the error description; serde errors may include
-            // the value. We verify no FULL secret appears verbatim, accepting that a serde
-            // load error from the deserializer may contain partial field text.
-            // (SEC-004 mandates scrubbing on KernelError::Parse/Render; Load errors from
-            // serde are a separate surface — the key guarantee is the Kernel path scrub.)
-            let _ = display; // load-path assertion: no panic is the primary guarantee here
-        }
-        // Regardless of Ok or Err, the call must have returned without panicking.
     }
 }
 

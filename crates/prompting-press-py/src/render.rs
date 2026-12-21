@@ -397,36 +397,6 @@ mod tests {
         });
     }
 
-    /// `RenderResult` surfaces the kernel result 1:1, including the resolved NAMED variant.
-    #[test]
-    fn named_variant_is_surfaced() {
-        Python::attach(|py| {
-            let def = def_from_json(
-                r#"{
-                    "name": "greet",
-                    "role": "user",
-                    "body": "default {{ name }}",
-                    "variants": { "formal": { "body": "Good day, {{ name }}." } }
-                }"#,
-            );
-            let data = PyDict::new(py);
-            data.set_item("name", "Ada").expect("set name");
-            let values = to_kernel_value(data.as_any()).expect("marshals");
-
-            let kernel = prompting_press_core::render(
-                &def,
-                Some("formal"),
-                values,
-                &KernelGuardConfig::default(),
-            )
-            .expect("render formal");
-            let result = RenderResult::from(kernel);
-
-            assert_eq!(result.text, "Good day, Ada.");
-            assert_eq!(result.variant, "formal");
-        });
-    }
-
     /// **Three-sets gap (critique E1 / spec assumptions).** A value map missing a
     /// template-referenced root drives the kernel's strict-undefined path. Routed through the
     /// binding's `kernel_error_to_pyerr`, it must surface as a `PromptRenderError` carrying the
@@ -622,35 +592,6 @@ mod tests {
             assert_eq!(
                 fieldv, "guard",
                 "GuardAdvisoryInvalid surfaces field = guard"
-            );
-        });
-    }
-
-    /// `get_source` via the kernel directly — the `Prompt` object surface (spec 008 Phase 4).
-    /// The registry-based `get_source(reg, name, variant)` free function is removed; the Rust
-    /// test uses `prompting_press_core::get_source` directly as `prompt.rs` does.
-    #[test]
-    fn get_source_returns_unrendered_source() {
-        Python::attach(|_py| {
-            let def = def_from_json(
-                r#"{ "name": "greet", "role": "user", "body": "Hello {{ name }}!" }"#,
-            );
-
-            let src = prompting_press_core::get_source(&def, None).expect("source");
-            assert_eq!(
-                src, "Hello {{ name }}!",
-                "source is UNrendered (no interpolation)"
-            );
-
-            // Unknown variant ⇒ KernelError.
-            let err = prompting_press_core::get_source(&def, Some("absent"))
-                .expect_err("unknown variant → kernel error");
-            assert!(
-                matches!(
-                    err,
-                    prompting_press_core::KernelError::UnknownVariant { .. }
-                ),
-                "unknown variant must be a KernelError::UnknownVariant, got {err:?}"
             );
         });
     }

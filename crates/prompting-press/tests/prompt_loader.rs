@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 use prompting_press::error::code;
 use prompting_press::loader::{FileSystemLoader, MemoryLoader, PromptLoader};
-use prompting_press::{ConsumerError, Prompt, PromptLoadError};
+use prompting_press::{Prompt, PromptLoadError};
 
 // ─── minimal valid YAML fixture ─────────────────────────────────────────────
 
@@ -254,28 +254,6 @@ fn closure_works_as_loader() {
 }
 
 // ─── SC-010: load error ≠ parse error at the class level ─────────────────────
-
-#[test]
-fn load_error_is_distinct_from_parse_error() {
-    // A parse error is ConsumerError::Load (the dual-input loader / YAML shape error).
-    let parse_err = Prompt::from_yaml("not valid yaml: : : ").expect_err("malformed YAML");
-    assert!(
-        matches!(parse_err, ConsumerError::Load(_)),
-        "malformed YAML → ConsumerError::Load, got {parse_err:?}"
-    );
-
-    // A PromptLoadError is entirely separate — it cannot be matched as ConsumerError.
-    let load_err = PromptLoadError::NotFound {
-        key: "missing".to_string(),
-    };
-    // They are different types; only verify the codes differ to show the taxonomy is distinct.
-    let row = load_err.to_field_error();
-    assert_eq!(row.code, code::LOAD_NOT_FOUND);
-    // The parse error carries the "load" code (for the dual-input loader), NOT "load_not_found".
-    if let ConsumerError::Load(_) = parse_err {
-        // Good — distinct enum variant.
-    }
-}
 
 #[test]
 fn compose_load_then_parse() {

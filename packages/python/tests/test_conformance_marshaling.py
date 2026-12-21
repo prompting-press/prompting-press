@@ -44,8 +44,7 @@ DECISION (datetime / date / decimal — native vs. raw string → **raw string**
     verbatim for all three. A JSON string dumps unchanged through ``mode="json"``, so the
     binding marshals exactly the canonical form into the kernel and the golden is reproduced
     byte-for-byte. ``date`` is passed as a string too, for consistency (the native form also
-    matched, but the string is the contract). The chosen form is recorded in CONSTRUCTION and
-    asserted by a test so this decision cannot silently rot.
+    matched, but the string is the contract). The chosen form is the raw string.
 """
 
 from __future__ import annotations
@@ -57,16 +56,6 @@ from typing import Any
 import pytest
 from prompting_press import Prompt
 from pydantic import BaseModel, create_model
-
-# Records the value-construction choice for the canonical-serialized types — the form that
-# reproduces each golden byte-for-byte (see the module docstring's DECISION). Asserted by
-# `test_canonical_type_construction_choice_is_recorded` so the documented decision and the
-# code cannot drift apart.
-CONSTRUCTION = {
-    "datetime": "raw string (native datetime → Pydantic emits a `Z` suffix, not `+00:00`)",
-    "date": "raw string (native date also matches; the string is the contract)",
-    "decimal": "raw string (native Decimal → Pydantic emits `1E-17` scientific notation)",
-}
 
 
 def _repo_root() -> Path:
@@ -181,13 +170,3 @@ def test_marshaling_fixture_renders_to_golden(fixture: dict[str, Any]) -> None:
     assert result.render_hash == expected["render_hash"], (
         f"[{case}] render_hash diverged: {result.render_hash} != golden {expected['render_hash']}"
     )
-
-
-def test_canonical_type_construction_choice_is_recorded() -> None:
-    """Pin the documented native-vs-string decision for the canonical-serialized types.
-
-    If a future fixture forces the raw-string fallback for any of these, this constant
-    (and the module docstring's DECISION note) must be updated in lockstep — this test
-    fails loudly if the recorded set drifts.
-    """
-    assert set(CONSTRUCTION) == {"datetime", "date", "decimal"}

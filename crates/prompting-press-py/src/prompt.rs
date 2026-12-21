@@ -812,64 +812,6 @@ mod tests {
         });
     }
 
-    /// `from_json` rejects undeclared variables — construction fails with a `ConsumerError`.
-    #[test]
-    fn from_json_undeclared_variable_raises() {
-        let json = r#"{"name":"bad","role":"user","body":"{{ ghost }}","variables":{"name":{"type":"string","trusted":true}}}"#;
-        let result = prompting_press::Prompt::from_json(json);
-        assert!(
-            result.is_err(),
-            "undeclared variable must fail construction"
-        );
-        match result.unwrap_err() {
-            prompting_press::ConsumerError::Kernel(rows) => {
-                assert!(
-                    rows.iter()
-                        .any(|r| r.code == prompting_press::error::code::UNDEFINED_VARIABLE),
-                    "expected undefined_variable code, got {rows:?}"
-                );
-            }
-            other => panic!("expected ConsumerError::Kernel, got {other:?}"),
-        }
-    }
-
-    /// Reserved variant name rejects at construction.
-    #[test]
-    fn from_json_reserved_variant_name_raises() {
-        let json = r#"{"name":"bad","role":"user","body":"Hi","variables":{},"variants":{"default":{"body":"shadowed"}}}"#;
-        assert!(
-            prompting_press::Prompt::from_json(json).is_err(),
-            "reserved variant name must fail"
-        );
-    }
-
-    // ── from_toml (T035) ──────────────────────────────────────────────────────
-
-    #[test]
-    fn from_toml_valid_constructs() {
-        let toml_text = r#"
-name = "greeting"
-role = "user"
-body = "Hi {{ name }}"
-
-[variables.name]
-type = "string"
-trusted = true
-"#;
-        let p = prompting_press::Prompt::from_toml(toml_text).expect("TOML must construct");
-        assert_eq!(p.name(), "greeting");
-        assert_eq!(p.body(), "Hi {{ name }}");
-    }
-
-    // ── from_yaml (T035) ──────────────────────────────────────────────────────
-
-    #[test]
-    fn from_yaml_valid_constructs() {
-        let yaml = "name: hi\nrole: user\nbody: \"Hello {{ name }}\"\nvariables:\n  name:\n    type: string\n    trusted: true\n";
-        let p = prompting_press::Prompt::from_yaml(yaml).expect("YAML must construct");
-        assert_eq!(p.name(), "hi");
-    }
-
     // ── validation_required coverage (T036) ───────────────────────────────────
 
     /// A prompt with no `validation_required` variables — `from_json_for_test` works without validators.

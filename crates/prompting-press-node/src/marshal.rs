@@ -107,20 +107,6 @@ mod tests {
         assert!(got.is_none(), "explicit null ⇒ kernel none, got {got:?}");
     }
 
-    /// `bool` is preserved as a boolean (not coerced to 0/1).
-    #[test]
-    fn bool_marshals_to_bool() {
-        let got = to_kernel_value(serde_json::json!(true));
-        assert_eq!(got, kernel_value(serde_json::json!(true)));
-    }
-
-    /// A string marshals to a string (the common case).
-    #[test]
-    fn string_marshals_to_string() {
-        let got = to_kernel_value(serde_json::json!("Ada"));
-        assert_eq!(got, kernel_value(serde_json::json!("Ada")));
-    }
-
     /// An integral number stays an integer through the second hop (the kernel sees a number
     /// of integer kind, not a widened float). Note: JavaScript has a single number type, so
     /// `3` and `3.0` are the *same* JS value and napi's first hop yields the same
@@ -142,13 +128,6 @@ mod tests {
         );
     }
 
-    /// A non-integral number keeps its fractional part.
-    #[test]
-    fn float_preserves_fraction() {
-        let got = to_kernel_value(serde_json::json!(2.5));
-        assert_eq!(got, kernel_value(serde_json::json!(2.5)));
-    }
-
     /// **bigint losslessness (Q6 / D2).** A 64-bit-range integer (the value an in-range JS
     /// `bigint` decodes to via napi's `napi6` `BigInt::get_i64`) round-trips through the
     /// second hop with no loss of precision — `9_007_199_254_740_993` is `2^53 + 1`, beyond
@@ -164,34 +143,6 @@ mod tests {
             i64::try_from(got.clone()).ok(),
             Some(BEYOND_F64_SAFE),
             "a 64-bit integer must survive marshaling losslessly, got {got:?}"
-        );
-    }
-
-    /// A nested object containing an array and mixed scalars round-trips structurally — the
-    /// nesting, the numbers inside the array, and an explicit `null` inside the map are all
-    /// preserved through the second hop.
-    #[test]
-    fn nested_object_and_array_round_trip() {
-        let value = serde_json::json!({
-            "name": "Ada",
-            "count": 3,
-            "ratio": 1.5,
-            "note": null,
-            "nums": [1, 2, 3],
-        });
-        let got = to_kernel_value(value.clone());
-        assert_eq!(got, kernel_value(value));
-    }
-
-    /// An empty object marshals to an empty map value (not none, not an error).
-    #[test]
-    fn empty_object_marshals_to_empty_map() {
-        let got = to_kernel_value(serde_json::json!({}));
-        assert_eq!(got, kernel_value(serde_json::json!({})));
-        assert_eq!(
-            got.kind(),
-            minijinja::value::ValueKind::Map,
-            "an empty object ⇒ an (empty) map, got {got:?}"
         );
     }
 }

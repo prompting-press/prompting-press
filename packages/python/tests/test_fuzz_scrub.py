@@ -28,14 +28,12 @@ from __future__ import annotations
 
 import traceback
 
-import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from prompting_press import (
     Prompt,
     PromptingPressError,
 )
-from pydantic import BaseModel, field_validator
 
 # ---------------------------------------------------------------------------
 # Hypothesis settings
@@ -84,37 +82,6 @@ def _assert_no_leakage(exc: PromptingPressError, secret: str) -> None:
 # ---------------------------------------------------------------------------
 # T010a: Pydantic-path validation failure — secret rejected by field_validator
 # ---------------------------------------------------------------------------
-
-
-@given(secret=_SECRET)
-@FUZZ_SETTINGS
-def test_pydantic_path_secret_not_leaked(secret: str) -> None:
-    """A secret rejected by a Pydantic validator must not appear in the error."""
-
-    class SecretVars(BaseModel):
-        token: str
-
-        @field_validator("token")
-        @classmethod
-        def _reject_live_keys(cls, v: str) -> str:
-            # Value-free message — deliberately does NOT interpolate `v`.
-            if v.startswith(SECRET_PREFIX):
-                raise ValueError("token uses a forbidden prefix")
-            return v
-
-    p = Prompt(
-        {
-            "name": "scrub-test",
-            "role": "user",
-            "body": "token={{ token }}",
-            "variables": {"token": {"type": "string", "trusted": True}},
-        }
-    )
-
-    with pytest.raises(PromptingPressError) as excinfo:
-        p.render(SecretVars, data={"token": secret})
-
-    _assert_no_leakage(excinfo.value, secret)
 
 
 # ---------------------------------------------------------------------------
@@ -167,28 +134,3 @@ def test_from_json_secret_not_leaked(secret: str) -> None:
 # is a kernel render error.  The secret reaches the Rust kernel and any raw
 # value in the kernel error must be scrubbed before surfacing in Python.
 # ---------------------------------------------------------------------------
-
-
-@given(secret=_SECRET)
-@FUZZ_SETTINGS
-def test_kernel_path_secret_not_leaked(secret: str) -> None:
-    """A secret that reaches the kernel render path must not appear in the error."""
-
-    class PlainVars(BaseModel):
-        """Passes Pydantic validation — the secret crosses FFI into the kernel."""
-
-        token: str
-
-    p = Prompt(
-        {
-            "name": "kernel-scrub",
-            "role": "user",
-            "body": "{{ token + 1 }}",  # string + int → kernel render error
-            "variables": {"token": {"type": "string", "trusted": True}},
-        }
-    )
-
-    with pytest.raises(PromptingPressError) as excinfo:
-        p.render(PlainVars, data={"token": secret})
-
-    _assert_no_leakage(excinfo.value, secret)

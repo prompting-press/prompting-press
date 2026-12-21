@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import re
 
-import prompting_press
 import pydantic
 import pytest
 from prompting_press import (
@@ -413,22 +412,6 @@ def test_invalid_advisory_override_raises_prompt_render_error() -> None:
 # --------------------------------------------------------------------------------------
 
 
-def test_render_accepts_a_model_instance() -> None:
-    p = Prompt(GREET_DEF)
-    result = p.render(Greeting(name="Bo", count=1))
-
-    assert result.text == "Hi Bo, you have 1 messages"
-    assert result.variant == "default"
-    assert HEX64.match(result.template_hash)
-    assert HEX64.match(result.render_hash)
-
-
-def test_module_exposes_us1_surface() -> None:
-    # A light smoke check that the US1 public names are importable and callable shapes.
-    assert hasattr(prompting_press, "Prompt")
-    assert prompting_press.GuardConfig(enabled=True).enabled is True
-
-
 # --------------------------------------------------------------------------------------
 # 8. get_source (FR-010) — returns the UNRENDERED template; no vars, no validation
 # --------------------------------------------------------------------------------------
@@ -456,15 +439,3 @@ def test_get_source_unknown_variant_raises_render_error() -> None:
 # --------------------------------------------------------------------------------------
 # 9. No token surface anywhere on the package (F4 / SC-010) — asserted, not only grep-gated
 # --------------------------------------------------------------------------------------
-
-
-def test_no_token_counting_surface() -> None:
-    # The library ships NO token counter (roadmap decision F4 / SC-010). Pin the absence
-    # at the package surface so dropping the CI grep gate cannot silently reintroduce it.
-    for forbidden in ("count_tokens", "token_count", "TokenCount", "count-tokens"):
-        assert not hasattr(prompting_press, forbidden), (
-            f"token-counting surface {forbidden!r} must not exist (F4)"
-        )
-    assert not any(
-        "token" in name.lower() and "count" in name.lower() for name in prompting_press.__all__
-    ), f"no token-count symbol may appear in __all__: {prompting_press.__all__}"

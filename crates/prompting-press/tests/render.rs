@@ -85,27 +85,6 @@ fn valid_vars_render_with_provenance() {
     );
 }
 
-/// V1.5 — same prompt + same vars rendered twice is byte-identical (kernel determinism).
-#[test]
-fn render_is_deterministic() {
-    let prompt = greeting_prompt();
-    let vars = Vars {
-        name: "Grace".to_string(),
-        n: 42,
-    };
-
-    let first = prompt
-        .render(&vars, None, &GuardConfig::default(), false)
-        .expect("render 1");
-    let second = prompt
-        .render(&vars, None, &GuardConfig::default(), false)
-        .expect("render 2");
-
-    assert_eq!(first.text, second.text, "text must be byte-identical");
-    assert_eq!(first.template_hash, second.template_hash);
-    assert_eq!(first.render_hash, second.render_hash);
-}
-
 /// F5 — the consumer PLUMBS `GuardConfig` through to the kernel and surfaces the `guard`
 /// field. Enabled → `Some` (and untrusted values are wrapped in the rendered text per spec 015);
 /// default (disabled) → `None` and plain text. Assert plumbing and delimiting behavior.

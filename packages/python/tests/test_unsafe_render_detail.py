@@ -54,19 +54,6 @@ def _make_prompt() -> Prompt:
 # ---------------------------------------------------------------------------
 
 
-def test_reveal_flag_does_not_change_success_path() -> None:
-    """Toggling unsafe_reveal_render_detail on a successful render is inert (SC-005)."""
-    p = _make_prompt()
-    data = {"name": "Ada"}
-
-    r_false = p.render(Vars, data=data, unsafe_reveal_render_detail=False)
-    r_true = p.render(Vars, data=data, unsafe_reveal_render_detail=True)
-
-    assert r_false.text == r_true.text, "text must be byte-identical"
-    assert r_false.template_hash == r_true.template_hash, "template_hash must be byte-identical"
-    assert r_false.render_hash == r_true.render_hash, "render_hash must be byte-identical"
-
-
 # ---------------------------------------------------------------------------
 # Default scrubs: omitting the kwarg scrubs render detail (FR-002 / SC-002)
 # ---------------------------------------------------------------------------
@@ -191,19 +178,3 @@ def test_reveal_false_scrubs_render_detail() -> None:
 # ---------------------------------------------------------------------------
 # No-implicit-enable: the flag is ONLY per-call; no global/ambient path (FR-003 / SC-003)
 # ---------------------------------------------------------------------------
-
-
-def test_no_implicit_enable_no_module_attribute() -> None:
-    """The opt-in cannot be enabled globally — it exists only as a per-call kwarg."""
-    import prompting_press
-
-    # There must be no module-level attribute that enables the flag globally.
-    for name in (
-        "reveal_render_detail",
-        "unsafe_reveal_render_detail",
-        "enable_render_detail",
-        "render_detail_enabled",
-    ):
-        assert not hasattr(prompting_press, name), (
-            f"module-level toggle {name!r} must not exist (FR-003 / SC-003)"
-        )

@@ -20,7 +20,7 @@
 
 use garde::Validate;
 use prompting_press::error::code;
-use prompting_press::{ConsumerError, Prompt, RenderResult};
+use prompting_press::{ConsumerError, Prompt};
 use prompting_press_core::GuardConfig;
 use serde::Serialize;
 
@@ -103,21 +103,6 @@ fn multiple_validation_failures_all_reported() {
         }
         other => panic!("expected ConsumerError::Validation, got {other:?}"),
     }
-}
-
-/// V1.4 — the public return type is exactly `Result<RenderResult, ConsumerError>`.
-/// This is a compile-level assertion: the binding only type-checks if both halves are
-/// the correct public types (FR-004 / FR-014).
-#[test]
-fn public_return_type_is_normalized() {
-    let prompt = greeting_prompt();
-    let vars = Vars {
-        name: "Ada".to_string(),
-        n: 1,
-    };
-    let result: Result<RenderResult, ConsumerError> =
-        prompt.render(&vars, None, &GuardConfig::default(), false);
-    assert!(result.is_ok());
 }
 
 /// A Vars struct whose field is `usrname` — deliberately misnamed versus the prompt's

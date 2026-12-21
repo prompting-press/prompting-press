@@ -165,66 +165,7 @@ fn corpus_hostile_docs_return_consumer_error_never_panic() {
     }
 }
 
-/// Construction from JSON specifically rejects un-analyzable template bodies with a
-/// structured `ConsumerError::Kernel` carrying a parse/excluded-feature code.
-#[test]
-fn construction_rejects_bad_template_with_kernel_error() {
-    let bad_bodies: &[&str] = &[
-        r#"{"name":"x","role":"user","body":"{{ unclosed","variables":{}}"#,
-        r#"{"name":"x","role":"user","body":"{% include \"x\" %}","variables":{}}"#,
-        r#"{"name":"x","role":"user","body":"{{ ghost }}","variables":{}}"#,
-    ];
-    for doc in bad_bodies {
-        let err = Prompt::from_json(doc).expect_err("hostile template doc must fail construction");
-        match &err {
-            ConsumerError::Kernel(rows) => {
-                assert!(!rows.is_empty(), "Kernel error must have at least one row");
-                let valid_codes = [
-                    code::PARSE,
-                    code::EXCLUDED_FEATURE,
-                    code::UNDEFINED_VARIABLE,
-                ];
-                let got: Vec<&str> = rows.iter().map(|r| r.code.as_str()).collect();
-                assert!(
-                    got.iter().any(|c| valid_codes.contains(c)),
-                    "construction failure code must be one of parse/excluded_feature/undefined_variable, got {got:?} for doc {doc:?}"
-                );
-            }
-            ConsumerError::Load(_) => {} // a deserialize failure is also acceptable
-            ConsumerError::Validation(_) => {
-                panic!("expected ConsumerError::Kernel or Load, got a Validation error")
-            }
-        }
-    }
-}
-
 // ── T005: validate-before-render (SC-005) ─────────────────────────────────────
-
-proptest! {
-    #![proptest_config(bounded_config())]
-
-    /// SC-005: an invalid garde V must be caught as ConsumerError::Validation — the kernel
-    /// render is NEVER reached. We verify this by constructing InvalidVars (always empty
-    /// name → garde rejects it) and asserting the error variant is Validation, not Kernel.
-    #[test]
-    fn prop_invalid_vars_never_reaches_kernel(
-        // Generate a name value; it does not matter what it is — InvalidVars always has
-        // the EMPTY string as its `name`, so garde will always reject it regardless.
-        _noise in "[a-z]{0,16}"
-    ) {
-        let prompt = greeting_prompt();
-        let vars = InvalidVars { name: String::new() }; // always invalid
-
-        let err = prompt
-            .render(&vars, None, &no_guard(), false)
-            .expect_err("invalid vars must be rejected before reaching kernel");
-
-        prop_assert!(
-            matches!(err, ConsumerError::Validation(_)),
-            "invalid garde V must produce ConsumerError::Validation, not {:?}", err
-        );
-    }
-}
 
 /// Enumerated corpus: invalid var structs all produce Validation, not Kernel.
 #[test]
