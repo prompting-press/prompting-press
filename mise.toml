@@ -21,6 +21,7 @@ rust = { version = "1.95.0", components = "rustfmt,clippy" }
 "npm:@moonrepo/cli" = "2.2.3"   # moon
 "npm:pnpm" = "10.33.2"          # pnpm (TS workspace); install with `mise exec` / `corepack` off
 jq = "1.8.1"
+task = "3.55.0"                 # Task runner (replaces just)
 
 # --- Codegen toolchain (research D1) ---
 "cargo:cargo-typify" = { version = "0.7.0", locked = true }  # Rust JSON-Schema -> serde structs (T022/T025); --locked pins transitive deps to cargo-typify's shipped Cargo.lock
