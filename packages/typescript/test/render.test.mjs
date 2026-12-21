@@ -177,6 +177,42 @@ variables:
 	);
 });
 
+test("two rejected secret fields are both absent from message, stack, and every row", () => {
+	const secretA = "sk-LIVE-fieldA-secret";
+	const secretB = "sk-LIVE-fieldB-secret";
+	const p = Prompt.fromYaml(`
+name: multi
+role: user
+body: "A={{ a }} B={{ b }}"
+variables:
+  a: { type: string, trusted: true }
+  b: { type: string, trusted: true }
+`);
+	const noSecretPrefix = (v) => !v.startsWith("sk-");
+	const TwoSecrets = z.object({
+		a: z.string().refine(noSecretPrefix, "field a is invalid"),
+		b: z.string().refine(noSecretPrefix, "field b is invalid"),
+	});
+
+	assert.throws(
+		() => p.render(TwoSecrets, { a: secretA, b: secretB }),
+		(err) => {
+			assert.ok(err instanceof PromptValidationError);
+			const surfaces = [String(err.message), String(err.stack)];
+			for (const row of err.errors) {
+				surfaces.push(row.field, row.code, row.message);
+			}
+			for (const secret of [secretA, secretB]) {
+				for (const surface of surfaces) {
+					assert.ok(!surface.includes(secret), `${secret} leaked in: ${surface}`);
+				}
+			}
+			assert.deepEqual(err.errors.map((row) => row.field).sort(), ["a", "b"]);
+			return true;
+		},
+	);
+});
+
 test("a secret in a real kernel render-error value is not leaked (SEC-004 kernel path)", () => {
 	const secret = "sk-super-secret-token-9f8a7b6c5d4e";
 	const p = Prompt.fromYaml(`
@@ -385,6 +421,17 @@ test("getSource returns the unrendered template source", () => {
 	const source = p.getSource();
 	assert.equal(source, "Hi {{ name }}, you have {{ count }} messages");
 	assert.ok(source.includes("{{"));
+});
+
+test("getSource with a declared variant returns that arm's unrendered source", () => {
+	const p = new Prompt({
+		name: "greetv",
+		role: "user",
+		body: "Hi {{ name }}",
+		variables: { name: { type: "string", trusted: true } },
+		variants: { formal: { body: "Good day, {{ name }}" } },
+	});
+	assert.equal(p.getSource({ variant: "formal" }), "Good day, {{ name }}");
 });
 
 test("getSource on an unknown variant raises PromptRenderError with code unknown_variant", () => {

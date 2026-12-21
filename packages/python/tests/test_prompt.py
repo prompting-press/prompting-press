@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 
+import prompting_press
 import pytest
 from prompting_press import (
     GuardConfig,
@@ -69,12 +70,6 @@ class EmptyVars(BaseModel):
     pass
 
 
-class SecretVars(BaseModel):
-    """Passes Pydantic validation — used to drive a kernel-path render error."""
-
-    token: str
-
-
 # ─── fixture dicts (use `trusted` boolean — spec 015 replaced `origin` enum) ─
 
 GREET_DEF = {
@@ -99,13 +94,6 @@ ASK_DEF = {
     "role": "user",
     "body": "Tell me about {{ topic }}.",
     "variables": {"topic": {"type": "string", "trusted": False}},
-}
-
-SYS_DEF = {
-    "name": "sys",
-    "role": "system",
-    "body": "You are helpful.",
-    "variables": {},
 }
 
 
@@ -473,3 +461,9 @@ def test_derive_adds_variant_original_unchanged() -> None:
     )
     assert "brief" in derived.variants
     assert p.variants == {}, "original variants must be untouched"
+
+
+def test_registry_is_not_part_of_the_public_surface() -> None:
+    """The pre-008 `Registry` is gone: not in `__all__`, not an attribute of the package."""
+    assert "Registry" not in prompting_press.__all__
+    assert not hasattr(prompting_press, "Registry")

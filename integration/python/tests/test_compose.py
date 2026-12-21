@@ -49,25 +49,6 @@ GREET_PROMPT = Prompt(
     }
 )
 
-FAREWELL_PROMPT = Prompt(
-    {
-        "name": "farewell",
-        "role": "user",
-        "body": "Bye {{ name }}",
-        "variables": {"name": {"type": "string", "trusted": True}},
-    }
-)
-
-VARIANT_PROMPT = Prompt(
-    {
-        "name": "salute",
-        "role": "user",
-        "body": "Hi {{ name }}",
-        "variants": {"formal": {"body": "Good day, {{ name }}"}},
-        "variables": {"name": {"type": "string", "trusted": True}},
-    }
-)
-
 
 # ─── append path ──────────────────────────────────────────────────────────────
 

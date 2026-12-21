@@ -54,6 +54,19 @@ def _make_prompt() -> Prompt:
 # ---------------------------------------------------------------------------
 
 
+def test_reveal_flag_does_not_change_success_path() -> None:
+    """Toggling unsafe_reveal_render_detail on a successful render is inert (SC-005)."""
+    p = _make_prompt()
+    data = {"name": "Ada"}
+
+    r_false = p.render(Vars, data=data, unsafe_reveal_render_detail=False)
+    r_true = p.render(Vars, data=data, unsafe_reveal_render_detail=True)
+
+    assert r_false.text == r_true.text, "text must be byte-identical"
+    assert r_false.template_hash == r_true.template_hash, "template_hash must be byte-identical"
+    assert r_false.render_hash == r_true.render_hash, "render_hash must be byte-identical"
+
+
 # ---------------------------------------------------------------------------
 # Default scrubs: omitting the kwarg scrubs render detail (FR-002 / SC-002)
 # ---------------------------------------------------------------------------

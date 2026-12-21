@@ -36,13 +36,6 @@ const GREET_PROMPT = new Prompt({
 	variables: { name: { type: "string", trusted: true } },
 });
 
-const _FAREWELL_PROMPT = new Prompt({
-	name: "farewell",
-	role: "user",
-	body: "Bye {{ name }}",
-	variables: { name: { type: "string", trusted: true } },
-});
-
 const VARIANT_PROMPT = new Prompt({
 	name: "salute",
 	role: "user",
