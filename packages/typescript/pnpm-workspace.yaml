@@ -13,3 +13,13 @@
 # next lockfile regeneration.
 overrides:
   js-yaml: ^4.3.1
+#
+# NOTE: the overrides pnpm actually applies live in package.json
+# (`pnpm.overrides`, pinned exactly per SEC-003); the `overrides` map above is
+# not applied while that block exists. JSON cannot carry comments, so:
+#
+# GHSA-mc5p-3gj7-h877: es-toolkit >= 1.26.0, < 1.53.1 — `compat` `template`
+# compiles attacker-controlled options into executable source (three injection
+# sites). The vulnerable 1.50.0 arrives transitively via `@napi-rs/cli`;
+# nothing here depends on es-toolkit directly, so the `es-toolkit` entry in
+# package.json `pnpm.overrides` lifts it to the patched 1.54.0.

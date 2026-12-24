@@ -5,6 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  es-toolkit: 1.54.0
   js-yaml: 4.3.2
   smol-toml: 1.9.0
 
@@ -955,8 +956,8 @@ packages:
       node-addon-api:
         optional: true
 
-  es-toolkit@1.50.0:
-    resolution: {integrity: sha512-OyZKhUVvEep9ITEiwHn8GKnMRQIVqoSIX7WnRbkWgJkllCujilqP2rD0u979tkl8wqyc8ICwlc1UBVv/Sl1G6w==}
+  es-toolkit@1.54.0:
+    resolution: {integrity: sha512-FJGi3boRWj37yPXkjLxSJnz0NZoDrBZbmWFz1EBu4bi57oeiOubUrucPwm4TEF4z5G4RIfD28utqMrXa/evTNQ==}
 
   fast-check@4.9.0:
     resolution: {integrity: sha512-7ms6T7SybUev/PQITciI0yLM2pOSFy5zpG8Ty7tQofcVaQUvrMXp6CBwqF6fThLCLOrfBtuHAtwq6Yu4XPCllg==}
@@ -1324,7 +1325,7 @@ snapshots:
       '@octokit/rest': 22.0.1
       clipanion: 4.0.0-rc.4(typanion@3.14.0)
       colorette: 2.0.20
-      es-toolkit: 1.50.0
+      es-toolkit: 1.54.0
       js-yaml: 4.3.2
       obug: 2.1.4
       semver: 7.8.5
@@ -1800,7 +1801,7 @@ snapshots:
   emnapi@1.11.1:
     optional: true
 
-  es-toolkit@1.50.0: {}
+  es-toolkit@1.54.0: {}
 
   fast-check@4.9.0:
     dependencies:
