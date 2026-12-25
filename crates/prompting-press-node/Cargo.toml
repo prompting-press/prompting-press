@@ -14,8 +14,6 @@ homepage.workspace = true
 authors.workspace = true
 keywords.workspace = true
 categories.workspace = true
-# Ships to npm as a built binding, never to crates.io: its deps are path-only.
-publish = false
 description = "Node.js binding (napi/Node-API) for Prompting Press."
 
 [lints]

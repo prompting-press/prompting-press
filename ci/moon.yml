@@ -40,8 +40,8 @@ tasks:
       cache: false
 
   check-package-contents:
-    description: 'Package contents gate (sjors-agentic/ci-workflows package-contents, block mode): `cargo package --list` of the crates that publish to crates.io must ship no tooling or CI config, agent dirs, tests, benches, examples or fuzz. Crates with `publish = false` are skipped. Fix the manifest (`include`), never the check.'
-    command: "bash -c 'uv tool run --python 3.12 --from \"git+https://github.com/sjors-agentic/ci-workflows@e88509901a94a20ed66b45d4e8c72f76304d3209\" ciwf-package-contents --mode block --paths \"crates/prompting-press-core crates/prompting-press crates/prompting-press-node crates/prompting-press-py\"'"
+    description: 'Package contents gate (sjors-agentic/ci-workflows package-contents, block mode): `cargo package --list` of the two crates that publish to crates.io (the same pair as check-package and release.yml publish-crates) must ship no tooling or CI config, agent dirs, tests, benches, examples or fuzz. The FFI binding crates ship to npm and PyPI as built artifacts, not as crates. Fix the manifest (`include`), never the check.'
+    command: "bash -c 'uv tool run --python 3.12 --from \"git+https://github.com/sjors-agentic/ci-workflows@e88509901a94a20ed66b45d4e8c72f76304d3209\" ciwf-package-contents --mode block --paths \"crates/prompting-press-core crates/prompting-press\"'"
     options:
       runFromWorkspaceRoot: true
       cache: false
