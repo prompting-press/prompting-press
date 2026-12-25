@@ -24,8 +24,8 @@ tasks / `scripts/ci/*` so every check is locally runnable via
   the pyo3 `abi3-py312` crate).
 - **`test-python` / `test-node` / `conformance` / `samples-test`** — build the
   FFI bindings + run the per-language suites and the conformance corpus.
-- **`build`** — `cargo build --workspace` across ubuntu/macos/windows (FFI link
-  paths differ per OS).
+- **`build`** — `cargo build --workspace` on ubuntu and windows (FFI link
+  paths differ per OS; macOS is built only by `release.yml`).
 
 Speed/cost: `concurrency` cancels superseded PR runs; every job has a
 `timeout-minutes`; Rust builds use `Swatinem/rust-cache` and the pnpm store + uv
@@ -53,7 +53,7 @@ The workflow triggers are in place; enable the queue in **Settings → Branches 
    - `Python binding tests (ubuntu)`, `Node binding tests (ubuntu)`
    - `Conformance corpus gate (ubuntu)`
    - `Consumer sample apps (ubuntu)`
-   - `Build (ubuntu-latest)`, `Build (macos-latest)`, `Build (windows-latest)`
+   - `Build (ubuntu-latest)`, `Build (windows-latest)` (macOS is built only by `release.yml`)
    - `Analyze (rust)`, `Analyze (python)`, `Analyze (javascript-typescript)`
 3. **Require merge queue.** Suggested settings: build concurrency 1–5, a status
    check timeout comfortably above the slowest job (the OS matrix), and
