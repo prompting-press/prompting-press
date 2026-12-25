@@ -51,7 +51,7 @@ jobs:
       # bespoke pnpm/node setup that lacks rust/uv (which made the prebuild's
       # Python + Rust extractors fail once spec 011 wired them into prebuild).
       - name: Install mise toolchain
-        uses: jdx/mise-action@e6a8b3978addb5a52f2b4cd9d91eafa7f0ab959d  # v4.2.0
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28  # v5.7.0
         env:
           RUSTC_WRAPPER: ""
         with:
