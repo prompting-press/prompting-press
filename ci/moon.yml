@@ -34,6 +34,14 @@ tasks:
   check-package:
     description: 'Publishability dry-run — `cargo package` the two crates that actually ship to crates.io (prompting-press-core + prompting-press), asserting each produces a valid .crate with a crates.io-valid manifest (all deps versioned, required metadata present). Scoped to the published crates only: the FFI binding crates and samples/rust/* are NOT published and have path-only deps that cargo package rejects. `--no-verify` skips the compile (the consumer would false-fail resolving the not-yet-published core from the index); this checks packaging/manifest validity, which is what a publish-time surprise looks like.'
     command: 'cargo package -p prompting-press-core -p prompting-press --no-verify --locked'
+    deps: ['check-package-contents']
+    options:
+      runFromWorkspaceRoot: true
+      cache: false
+
+  check-package-contents:
+    description: 'Package contents gate (sjors-agentic/ci-workflows package-contents, block mode): `cargo package --list` of the two crates that publish to crates.io (the same pair as check-package and release.yml publish-crates) must ship no tooling or CI config, agent dirs, tests, benches, examples or fuzz. The FFI binding crates ship to npm and PyPI as built artifacts, not as crates. Fix the manifest (`include`), never the check.'
+    command: "bash -c 'uv tool run --python 3.12 --from \"git+https://github.com/sjors-agentic/ci-workflows@e88509901a94a20ed66b45d4e8c72f76304d3209\" ciwf-package-contents --mode block --paths \"crates/prompting-press-core crates/prompting-press\"'"
     options:
       runFromWorkspaceRoot: true
       cache: false
