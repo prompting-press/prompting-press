@@ -14,9 +14,11 @@
 #                  T029   schemas:codegen-check
 #
 #   build job  — OS-SENSITIVE: `cargo build --workspace` exercises the FFI link
-#                paths that differ per OS (pyo3 cdylib on macOS needs
-#                -undefined dynamic_lookup; Windows needs the Python import lib).
-#                Matrix: ubuntu-latest, macos-latest, windows-latest.
+#                paths that differ per OS (Windows needs the Python import lib).
+#                Matrix: ubuntu-latest, windows-latest. macOS is not built in
+#                PR or merge-queue CI (owner decision 2026-12-25: hosted macOS
+#                arm64 capacity starved the required leg); release.yml still
+#                builds the macOS (Apple Silicon) release artifacts.
 #
 # Path-filter gating (issue #13): a `changes` job (always runs, ubuntu, no heavy
 # deps) uses dorny/paths-filter to detect which areas changed. Heavy jobs gate
@@ -693,7 +695,6 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          - macos-latest
           - windows-latest
     env:
       SCCACHE_GHA_ENABLED: "true"

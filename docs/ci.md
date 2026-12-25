@@ -53,7 +53,7 @@ The workflow triggers are in place; enable the queue in **Settings → Branches 
    - `Python binding tests (ubuntu)`, `Node binding tests (ubuntu)`
    - `Conformance corpus gate (ubuntu)`
    - `Consumer sample apps (ubuntu)`
-   - `Build (ubuntu-latest)`, `Build (macos-latest)`, `Build (windows-latest)`
+   - `Build (ubuntu-latest)`, `Build (windows-latest)` (macOS is built only by `release.yml`)
    - `Analyze (rust)`, `Analyze (python)`, `Analyze (javascript-typescript)`
 3. **Require merge queue.** Suggested settings: build concurrency 1–5, a status
    check timeout comfortably above the slowest job (the OS matrix), and
