@@ -681,7 +681,7 @@ jobs:
   # build — OS-sensitive: exercises FFI link paths per platform.
   #
   # Path-filter gating: setup steps always run; the cargo build step is gated on
-  # rust or CI tooling changes. The 3-leg matrix always runs (all three Build
+  # rust or CI tooling changes. The 2-leg matrix always runs (both Build
   # check names are required), but each leg finishes in ~1-2 min when the build
   # step is skipped (only setup overhead remains).
   # ---------------------------------------------------------------------------

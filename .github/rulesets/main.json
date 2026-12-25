@@ -35,7 +35,6 @@
           { "context": "Conformance corpus gate (ubuntu)" },
           { "context": "Consumer sample apps (ubuntu)" },
           { "context": "Build (ubuntu-latest)" },
-          { "context": "Build (macos-latest)" },
           { "context": "Build (windows-latest)" },
           { "context": "Analyze (rust)" },
           { "context": "Analyze (python)" },

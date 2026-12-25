@@ -24,8 +24,8 @@ tasks / `scripts/ci/*` so every check is locally runnable via
   the pyo3 `abi3-py312` crate).
 - **`test-python` / `test-node` / `conformance` / `samples-test`** — build the
   FFI bindings + run the per-language suites and the conformance corpus.
-- **`build`** — `cargo build --workspace` across ubuntu/macos/windows (FFI link
-  paths differ per OS).
+- **`build`** — `cargo build --workspace` on ubuntu and windows (FFI link
+  paths differ per OS; macOS is built only by `release.yml`).
 
 Speed/cost: `concurrency` cancels superseded PR runs; every job has a
 `timeout-minutes`; Rust builds use `Swatinem/rust-cache` and the pnpm store + uv
