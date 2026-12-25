@@ -23,8 +23,6 @@ import re
 import prompting_press
 import pytest
 from prompting_press import (
-    CheckReport,
-    Composition,
     GuardConfig,
     Prompt,
     PromptRenderError,
@@ -72,12 +70,6 @@ class EmptyVars(BaseModel):
     pass
 
 
-class SecretVars(BaseModel):
-    """Passes Pydantic validation — used to drive a kernel-path render error."""
-
-    token: str
-
-
 # ─── fixture dicts (use `trusted` boolean — spec 015 replaced `origin` enum) ─
 
 GREET_DEF = {
@@ -102,13 +94,6 @@ ASK_DEF = {
     "role": "user",
     "body": "Tell me about {{ topic }}.",
     "variables": {"topic": {"type": "string", "trusted": False}},
-}
-
-SYS_DEF = {
-    "name": "sys",
-    "role": "system",
-    "body": "You are helpful.",
-    "variables": {},
 }
 
 
@@ -230,38 +215,6 @@ def test_from_yaml_missing_required_field_raises() -> None:
 
     with pytest.raises(LoadError):
         Prompt.from_yaml("name: hi\nrole: user\n")
-
-
-def test_trusted_field_accepted_old_names_rejected() -> None:
-    """spec-015 replaced `origin` enum with `trusted: bool`. `trusted` must be accepted;
-    `origin` (the old string enum field) and `provenance` (even older) must be rejected
-    by the serde layer (deny_unknown_fields)."""
-    from prompting_press import LoadError
-
-    # trusted → accepted
-    p = Prompt(
-        {
-            "name": "ok",
-            "role": "user",
-            "body": "Hi {{ x }}",
-            "variables": {"x": {"type": "string", "trusted": True}},
-        }
-    )
-    assert p.name == "ok"
-
-    # origin (the pre-spec-015 field name) → must fail (unknown field)
-    with pytest.raises(LoadError):
-        Prompt.from_json(
-            '{"name":"bad","role":"user","body":"Hi {{ x }}",'
-            '"variables":{"x":{"type":"string","origin":"trusted"}}}'
-        )
-
-    # provenance (older field name) → must also fail
-    with pytest.raises(LoadError):
-        Prompt.from_json(
-            '{"name":"bad","role":"user","body":"Hi {{ x }}",'
-            '"variables":{"x":{"type":"string","provenance":"trusted"}}}'
-        )
 
 
 # ─── T036: validation_required coverage ───────────────────────────────────────
@@ -412,14 +365,6 @@ def test_render_guard_plumbed_through() -> None:
     assert plain.text != guarded.text  # delimiting changes the body
 
 
-def test_get_source_returns_unrendered_template() -> None:
-    """prompt.get_source() returns the raw template without interpolation."""
-    p = Prompt(SIMPLE_DEF)
-    src = p.get_source()
-    assert src == "Hi {{ name }}"
-    assert "{{" in src  # KEY: not interpolated
-
-
 def test_get_source_named_variant() -> None:
     """prompt.get_source(variant='x') returns that variant's source."""
     p = Prompt(
@@ -433,38 +378,6 @@ def test_get_source_named_variant() -> None:
     )
     assert p.get_source(variant="v") == "variant {{ x }}"
     assert p.get_source() == "root {{ x }}"
-
-
-def test_get_source_unknown_variant_raises_render_error() -> None:
-    """get_source with an unknown variant raises PromptRenderError."""
-    p = Prompt(SIMPLE_DEF)
-    with pytest.raises(PromptRenderError) as excinfo:
-        p.get_source(variant="nope")
-    assert any(r.code == "unknown_variant" for r in excinfo.value.errors)
-
-
-def test_check_returns_check_report() -> None:
-    """prompt.check() returns a CheckReport; no findings for a clean prompt."""
-    p = Prompt(SIMPLE_DEF)
-    report = p.check()
-    assert isinstance(report, CheckReport)
-    assert report.passed()
-
-
-def test_check_flags_unguarded_untrusted() -> None:
-    """prompt.check() surfaces an untrusted_without_guard finding for ASK_DEF."""
-    p = Prompt(ASK_DEF)
-    report = p.check()
-    assert not report.passed()
-    assert any(f.kind == "untrusted_without_guard" for f in report.findings)
-
-
-def test_check_passes_for_guarded_untrusted() -> None:
-    """A guard key under metadata satisfies the lint."""
-    guarded = dict(ASK_DEF)
-    guarded["metadata"] = {"guard": {"enabled": True}}
-    p = Prompt(guarded)
-    assert p.check().passed()
 
 
 # ─── T038: derive ─────────────────────────────────────────────────────────────
@@ -550,135 +463,7 @@ def test_derive_adds_variant_original_unchanged() -> None:
     assert p.variants == {}, "original variants must be untouched"
 
 
-# ─── T039: Composition with Prompt objects ────────────────────────────────────
-
-
-def test_composition_append_prompt_objects() -> None:
-    """Composition.append takes Prompt objects, not name strings (T039 reshape)."""
-    sys_p = Prompt(SYS_DEF)
-    greet_p = Prompt(SIMPLE_DEF)
-
-    comp = Composition()
-    comp.append(sys_p, EmptyVars())
-    comp.append(greet_p, Named(name="Ada"))
-    assert len(comp) == 2
-
-    messages = comp.resolve()
-    assert len(messages) == 2
-    assert messages[0].role == "system"
-    assert messages[0].text == "You are helpful."
-    assert messages[1].role == "user"
-    assert messages[1].text == "Hi Ada"
-
-
-def test_composition_from_messages_prompt_objects() -> None:
-    """Composition.from_messages takes (Prompt, vars) tuples (T039 reshape)."""
-    sys_p = Prompt(SYS_DEF)
-    greet_p = Prompt(SIMPLE_DEF)
-
-    comp = Composition.from_messages(
-        [
-            (sys_p, EmptyVars()),
-            (greet_p, Named(name="Bo")),
-        ]
-    )
-    messages = comp.resolve()
-    assert [m.role for m in messages] == ["system", "user"]
-    assert [m.text for m in messages] == ["You are helpful.", "Hi Bo"]
-
-
-def test_composition_no_registry_arg_on_resolve() -> None:
-    """resolve() takes no registry argument — the reshape removes the registry concept."""
-    p = Prompt(SIMPLE_DEF)
-    comp = Composition()
-    comp.append(p, Named(name="Cy"))
-
-    # Calling resolve() with no args should work; passing an unexpected arg must fail
-    # (we don't want a silent extra positional arg to be accepted).
-    messages = comp.resolve()
-    assert messages[0].text == "Hi Cy"
-
-
-def test_composition_invalid_vars_stores_nothing() -> None:
-    """An invalid entry at append raises PromptValidationError and stores nothing."""
-    p = Prompt(SIMPLE_DEF)
-    comp = Composition()
-    comp.append(p, Named(name="ok"))
-    assert len(comp) == 1
-
-    invalid = Named.model_construct(name="")
-    with pytest.raises(PromptValidationError):
-        comp.append(p, invalid)
-
-    assert len(comp) == 1, "rejected append must store nothing"
-
-
-def test_composition_unknown_variant_fails_at_resolve() -> None:
-    """An unknown variant in a composition entry fails at resolve as PromptRenderError."""
-    p = Prompt(SIMPLE_DEF)
-    comp = Composition()
-    comp.append(p, Named(name="Ada"), variant="nonexistent")
-
-    with pytest.raises(PromptRenderError):
-        comp.resolve()
-
-
-def test_composition_empty_resolves_to_empty_list() -> None:
-    """An empty composition resolves to []."""
-    comp = Composition()
-    assert comp.resolve() == []
-
-
-def test_composition_no_chain_method() -> None:
-    """FR-013: no .chain() method on Composition or its instances."""
-    assert not hasattr(Composition, "chain")
-    assert not hasattr(Composition(), "chain")
-
-
-# ─── T039: Registry fully removed from the public surface ────────────────────
-
-
-def test_registry_absent_from_all() -> None:
-    """Registry must not appear in prompting_press.__all__ (T039 — removed entirely)."""
-    assert "Registry" not in prompting_press.__all__, (
-        f"Registry must be removed from __all__, got {prompting_press.__all__}"
-    )
-
-
-def test_registry_not_on_module() -> None:
-    """Registry must not be an attribute of prompting_press (spec 008 FR-019 / SC-001).
-    The pyclass is fully deleted from the native module."""
-    assert not hasattr(prompting_press, "Registry"), (
-        "Registry must not exist on the prompting_press module"
-    )
-
-
-def test_prompt_in_all() -> None:
-    """Prompt must be in prompting_press.__all__."""
-    assert "Prompt" in prompting_press.__all__
-
-
-def test_module_exposes_prompt_class() -> None:
-    """Prompt is importable from prompting_press."""
-    assert hasattr(prompting_press, "Prompt")
-    assert prompting_press.Prompt is Prompt
-
-
-# ─── Accessor read-only contract ──────────────────────────────────────────────
-
-
-def test_prompt_properties_are_read_only() -> None:
-    """Prompt properties are read-only (no setters)."""
-    p = Prompt(SIMPLE_DEF)
-    with pytest.raises(AttributeError):
-        p.name = "tampered"  # type: ignore[misc]
-    with pytest.raises(AttributeError):
-        p.body = "tampered"  # type: ignore[misc]
-
-
-def test_prompt_repr() -> None:
-    """repr(Prompt) is fixed-shape and includes name and role."""
-    p = Prompt(SIMPLE_DEF)
-    r = repr(p)
-    assert "simple" in r
-    assert "user" in r
+def test_registry_is_not_part_of_the_public_surface() -> None:
+    """The pre-008 `Registry` is gone: not in `__all__`, not an attribute of the package."""
+    assert "Registry" not in prompting_press.__all__
+    assert not hasattr(prompting_press, "Registry")

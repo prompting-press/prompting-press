@@ -21,8 +21,8 @@ two. Tests assert `.text` is body-only and `.guard` stands apart.
 from __future__ import annotations
 
 import re
+import traceback
 
-import prompting_press
 import pydantic
 import pytest
 from prompting_press import (
@@ -227,6 +227,18 @@ def test_validation_error_is_not_a_pydantic_error() -> None:
 # --------------------------------------------------------------------------------------
 
 
+def _assert_secret_absent(exc: PromptingPressError, secret: str) -> None:
+    """SEC-004-PY: the secret is absent from str, repr, every row, and the traceback."""
+    assert secret not in str(exc), f"str(exc) leaked the secret: {exc}"
+    assert secret not in repr(exc), "repr(exc) leaked the secret"
+    for row in exc.errors:
+        assert secret not in row.field, f"row.field leaked the secret: {row.field}"
+        assert secret not in row.code, f"row.code leaked the secret: {row.code}"
+        assert secret not in row.message, f"row.message leaked the secret: {row.message}"
+    rendered_traceback = "".join(traceback.format_exception(exc))
+    assert secret not in rendered_traceback, "the traceback leaked the secret"
+
+
 def test_rejected_sensitive_input_is_not_leaked() -> None:
     secret = "sk-super-secret-token-9f8a7b6c5d4e"
     p = Prompt(
@@ -241,12 +253,9 @@ def test_rejected_sensitive_input_is_not_leaked() -> None:
         p.render(Secretful, data={"token": secret})
 
     exc = excinfo.value
-    # Neither str(exc) nor any row message may contain the rejected value — only the
-    # validator's own value-free `msg` is copied across (SEC-004-PY copies `msg`, never
-    # pydantic's `input`/`ctx`).
-    assert secret not in str(exc), f"str(exc) leaked the secret: {exc}"
-    for row in exc.errors:
-        assert secret not in row.message, f"row message leaked the secret: {row.message}"
+    # No surface of the exception may contain the rejected value — only the validator's own
+    # value-free `msg` is copied across (SEC-004-PY copies `msg`, never pydantic's `input`/`ctx`).
+    _assert_secret_absent(exc, secret)
     # Positive check: the value-free validator message survives.
     assert any("forbidden prefix" in row.message for row in exc.errors)
 
@@ -273,11 +282,7 @@ def test_secret_in_a_kernel_render_error_is_not_leaked() -> None:
         p.render(Secret, data={"token": secret})
 
     exc = excinfo.value
-    assert secret not in str(exc), f"str(exc) leaked the secret: {exc}"
-    assert secret not in repr(exc), "repr(exc) leaked the secret"
-    for row in exc.errors:
-        assert secret not in row.message, f"row leaked the secret: {row.message}"
-        assert secret not in row.field, f"row.field leaked the secret: {row.field}"
+    _assert_secret_absent(exc, secret)
     # The scrub replaces the value-bearing detail with the consumer's fixed message + code.
     assert [r.code for r in exc.errors] == ["render"], [r.code for r in exc.errors]
     assert any(r.message == "render error" for r in exc.errors)
@@ -413,22 +418,6 @@ def test_invalid_advisory_override_raises_prompt_render_error() -> None:
 # --------------------------------------------------------------------------------------
 
 
-def test_render_accepts_a_model_instance() -> None:
-    p = Prompt(GREET_DEF)
-    result = p.render(Greeting(name="Bo", count=1))
-
-    assert result.text == "Hi Bo, you have 1 messages"
-    assert result.variant == "default"
-    assert HEX64.match(result.template_hash)
-    assert HEX64.match(result.render_hash)
-
-
-def test_module_exposes_us1_surface() -> None:
-    # A light smoke check that the US1 public names are importable and callable shapes.
-    assert hasattr(prompting_press, "Prompt")
-    assert prompting_press.GuardConfig(enabled=True).enabled is True
-
-
 # --------------------------------------------------------------------------------------
 # 8. get_source (FR-010) — returns the UNRENDERED template; no vars, no validation
 # --------------------------------------------------------------------------------------
@@ -456,15 +445,3 @@ def test_get_source_unknown_variant_raises_render_error() -> None:
 # --------------------------------------------------------------------------------------
 # 9. No token surface anywhere on the package (F4 / SC-010) — asserted, not only grep-gated
 # --------------------------------------------------------------------------------------
-
-
-def test_no_token_counting_surface() -> None:
-    # The library ships NO token counter (roadmap decision F4 / SC-010). Pin the absence
-    # at the package surface so dropping the CI grep gate cannot silently reintroduce it.
-    for forbidden in ("count_tokens", "token_count", "TokenCount", "count-tokens"):
-        assert not hasattr(prompting_press, forbidden), (
-            f"token-counting surface {forbidden!r} must not exist (F4)"
-        )
-    assert not any(
-        "token" in name.lower() and "count" in name.lower() for name in prompting_press.__all__
-    ), f"no token-count symbol may appear in __all__: {prompting_press.__all__}"

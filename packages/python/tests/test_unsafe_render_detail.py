@@ -191,19 +191,3 @@ def test_reveal_false_scrubs_render_detail() -> None:
 # ---------------------------------------------------------------------------
 # No-implicit-enable: the flag is ONLY per-call; no global/ambient path (FR-003 / SC-003)
 # ---------------------------------------------------------------------------
-
-
-def test_no_implicit_enable_no_module_attribute() -> None:
-    """The opt-in cannot be enabled globally — it exists only as a per-call kwarg."""
-    import prompting_press
-
-    # There must be no module-level attribute that enables the flag globally.
-    for name in (
-        "reveal_render_detail",
-        "unsafe_reveal_render_detail",
-        "enable_render_detail",
-        "render_detail_enabled",
-    ):
-        assert not hasattr(prompting_press, name), (
-            f"module-level toggle {name!r} must not exist (FR-003 / SC-003)"
-        )

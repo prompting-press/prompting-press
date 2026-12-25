@@ -47,8 +47,8 @@ function assertNeverCrash(fn) {
 		assert.ok(
 			err instanceof PromptingPressError,
 			`Expected PromptingPressError, got ${
-				err && err.constructor ? err.constructor.name : typeof err
-			}: ${String((err && err.message) || err)}`,
+				err?.constructor ? err.constructor.name : typeof err
+			}: ${String(err?.message || err)}`,
 		);
 		// Structured-error invariant: .errors must be an array of {field, code, message}
 		assert.ok(Array.isArray(err.errors), "err.errors must be an array");
@@ -242,7 +242,7 @@ test("T014-F: check() never crashes on any successfully-constructed prompt", () 
 				// Construction failure is expected for some generated shapes; skip check().
 				assert.ok(
 					err instanceof PromptingPressError,
-					`Construction threw unexpected: ${err && err.constructor && err.constructor.name}`,
+					`Construction threw unexpected: ${err?.constructor?.name}`,
 				);
 				return;
 			}
@@ -306,7 +306,7 @@ test("T014-H: validate-before-render — schema rejection is always PromptValida
 				(err) => {
 					assert.ok(
 						err instanceof PromptValidationError,
-						`Expected PromptValidationError, got ${err && err.constructor && err.constructor.name}`,
+						`Expected PromptValidationError, got ${err?.constructor?.name}`,
 					);
 					// SC-005: errors array names the field the schema reported.
 					assert.ok(Array.isArray(err.errors));

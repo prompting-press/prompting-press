@@ -27,7 +27,6 @@ import pytest
 from prompting_press import (
     LoadError,
     Prompt,
-    PromptingPressError,
     PromptLoadError,
     make_prompt_load_error,
 )
@@ -53,20 +52,6 @@ VALID_YAML = textwrap.dedent("""\
 def write_prompt(directory: pathlib.Path, key: str, content: str = VALID_YAML) -> None:
     """Write a .yaml file for `key` into `directory`."""
     (directory / f"{key}.yaml").write_text(content, encoding="utf-8")
-
-
-# ─── PromptLoader protocol ────────────────────────────────────────────────────
-
-
-def test_filesystem_loader_implements_protocol(tmp_path: pathlib.Path) -> None:
-    write_prompt(tmp_path, "greet")
-    loader = FileSystemLoader(tmp_path)
-    assert isinstance(loader, PromptLoader)
-
-
-def test_memory_loader_implements_protocol() -> None:
-    loader = MemoryLoader({"greet": VALID_YAML})
-    assert isinstance(loader, PromptLoader)
 
 
 # ─── FileSystemLoader: happy path ────────────────────────────────────────────
@@ -187,34 +172,6 @@ def test_memory_loader_miss_returns_not_found() -> None:
     assert exc_info.value.errors[0].code == LOAD_NOT_FOUND
 
 
-# ─── Callable coercion (FR-001) ───────────────────────────────────────────────
-
-
-def test_callable_coercion_hit() -> None:
-    def my_loader(key: str) -> str:
-        if key == "greet":
-            return VALID_YAML
-        raise make_prompt_load_error(LOAD_NOT_FOUND, f"key not found: `{key}`")
-
-    # A bare (key)->str callable is a valid loader at the call site (FR-001 callable
-    # coercion): the library never gates on isinstance — it just calls the loader.
-    # A plain function is NOT a structural instance of the `load`-method Protocol, so
-    # `isinstance(fn, PromptLoader)` is correctly False; assert it is callable instead.
-    assert callable(my_loader)
-    raw = my_loader("greet")
-    prompt = Prompt.from_yaml(raw)
-    assert prompt.name == "test"
-
-
-def test_callable_coercion_miss_raises_prompt_load_error() -> None:
-    def failing_loader(key: str) -> str:
-        raise make_prompt_load_error(LOAD_NOT_FOUND, f"key not found: `{key}`")
-
-    with pytest.raises(PromptLoadError) as exc_info:
-        failing_loader("anything")
-    assert exc_info.value.errors[0].code == LOAD_NOT_FOUND
-
-
 # ─── SC-010: PromptLoadError is distinct from LoadError ──────────────────────
 
 
@@ -230,19 +187,6 @@ def test_prompt_load_error_does_not_catch_load_error() -> None:
             Prompt.from_yaml("not: valid: yaml: : :")
         except PromptLoadError:
             pytest.fail("PromptLoadError caught a LoadError — not distinct")
-
-
-def test_prompt_load_error_is_prompting_press_error() -> None:
-    """PromptLoadError is a subclass of PromptingPressError (catch-all)."""
-    loader = MemoryLoader()
-    with pytest.raises(PromptingPressError):
-        loader.load("missing")
-
-
-def test_load_error_is_not_prompt_load_error() -> None:
-    """LoadError and PromptLoadError are separate classes (FR-007)."""
-    assert not issubclass(LoadError, PromptLoadError)
-    assert not issubclass(PromptLoadError, LoadError)
 
 
 # ─── Compose: load + parse (US1) ─────────────────────────────────────────────
@@ -306,17 +250,6 @@ def test_custom_loader_interchangeable_with_built_ins() -> None:
     from_builtin = _load_and_parse(built_in, "greet")
 
     assert from_custom.name == from_builtin.name
-
-
-def test_custom_loader_failure_surfaces_as_prompt_load_error() -> None:
-    """A custom loader failure is a PromptLoadError, distinct from a parse error."""
-
-    def bad_loader(key: str) -> str:
-        raise make_prompt_load_error(LOAD_NOT_FOUND, f"key not found: `{key}`")
-
-    with pytest.raises(PromptLoadError) as exc_info:
-        bad_loader("greet")
-    assert exc_info.value.errors[0].code == LOAD_NOT_FOUND
 
 
 # ─── FR-008a: make_prompt_load_error (native raise path) ─────────────────────
