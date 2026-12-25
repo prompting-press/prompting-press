@@ -223,6 +223,8 @@ jobs:
         run: mise exec -- moon run ci:check-floating-versions
       - name: 'FFI isolation (Principle II / C-02)'
         run: mise exec -- moon run ci:check-ffi
+      - name: 'Package contents: crates.io crates (block)'
+        run: mise exec -- moon run ci:check-package-contents
 
       # --- lint / format (static analysis, no compile) ---
       - name: 'Lint: Rust (cargo fmt --check)'
