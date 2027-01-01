@@ -395,7 +395,7 @@ jobs:
     name: Release evidence (CI merge-queue run)
     needs: release-please
     if: ${{ needs.release-please.outputs.releases_created == 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@8ce9e9f44f20fdd27372839b25329b18353f5c1e # v3.15.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
     permissions:
       actions: read
       contents: read
@@ -403,6 +403,8 @@ jobs:
       workflow: ci.yml
       name: release-evidence
       sha: ${{ needs.release-please.outputs.released_sha }}
+      # Required checks can pass before the merge-queue release-evidence job finishes.
+      wait-minutes: 30
 
   # ===========================================================================
   # release-gate — THE single go/no-go gate. Every publish job depends on this
