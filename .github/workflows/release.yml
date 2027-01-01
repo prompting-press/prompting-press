@@ -48,11 +48,19 @@ jobs:
   # ---------------------------------------------------------------------------
   release-please:
     name: Release Please
+    # A manual dispatch is build-only (see `on:`), so it never cuts a release.
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     outputs:
       # release-please sets releases_created to 'true' when it tags a release.
       # The publish + docs-snapshot jobs read this to gate on an actual release.
       releases_created: ${{ steps.release.outputs.releases_created }}
+      # The one commit release-please released; empty unless it released one.
+      released_sha: ${{ steps.released.outputs.sha }}
+      # JSON list of the tags release-please created; what release-gate rolls back.
+      released_tags: ${{ steps.released.outputs.tags }}
+      # 'true' when one component was released twice; nothing above is resolved.
+      duplicate_release: ${{ steps.released.outputs.duplicate }}
       # The lockstep group version for this release (linked-versions ⇒ every
       # component shares it). Read by docs-snapshot to pick the docs bucket.
       # `tag_name` is the source-repo-wide tag; release-please also exposes a
@@ -82,6 +90,29 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+      # release-please can release an earlier merged release PR from a later push
+      # (release-please v17.6.0 src/manifest.ts buildReleases), so the released
+      # commit is not necessarily github.sha. No package is at path ".", so the
+      # action sets no `sha` output, only `<path>--sha` for each released path.
+      - name: Resolve the released commit and tags
+        id: released
+        if: ${{ steps.release.outputs.releases_created == 'true' }}
+        env:
+          RP_OUTPUTS: ${{ toJSON(steps.release.outputs) }}
+        run: |
+          set -euo pipefail
+          # Two releases of one component share their `<path>--*` outputs, so only
+          # the last one's commit and tag survive: resolve neither.
+          if jq -e '.paths_released | fromjson | length != (unique | length)' <<<"$RP_OUTPUTS" >/dev/null; then
+            echo "duplicate=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          sha="$(jq -r '. as $o | [.paths_released | fromjson[] | $o[. + "--sha"] // ""] | unique
+            | if length == 1 then .[0] else "" end' <<<"$RP_OUTPUTS")"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          tags="$(jq -c '. as $o | [.paths_released | fromjson[] | $o[. + "--tag_name"] // empty] | unique' <<<"$RP_OUTPUTS")"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
       # ---------------------------------------------------------------------
       # Sync Cargo.lock on the release PR.
@@ -154,6 +185,26 @@ jobs:
           git add Cargo.lock crates/prompting-press/Cargo.toml
           git commit -m "chore: sync Cargo.lock + intra-workspace dep requirement to $VER"
           git push origin "$branch"
+
+      # Last, so that a mismatch does not skip the lock sync above. Failing this
+      # job skips the evidence, docs and publish jobs; the build jobs compare
+      # `released_sha` themselves because they run under `always()`.
+      - name: Require the released commit to be this commit
+        if: ${{ !cancelled() && steps.release.outputs.releases_created == 'true' }}
+        env:
+          DUPLICATE: ${{ steps.released.outputs.duplicate }}
+          PATHS_RELEASED: ${{ steps.release.outputs.paths_released }}
+          RELEASED_SHA: ${{ steps.released.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$DUPLICATE" = "true" ]; then
+            echo "::error::Two releases were cut for the same component in this run (paths_released: $PATHS_RELEASED), so their identities were overwritten. Nothing is built or published, and nothing is rolled back: a maintainer must reconcile the tags and draft releases by hand."
+            exit 1
+          fi
+          if [ "$RELEASED_SHA" != "$GITHUB_SHA" ]; then
+            echo "::error::release-please released '${RELEASED_SHA:-no single commit}', but this run is for $GITHUB_SHA. Nothing is built or published. Re-run the release from its own commit: check that release-gate removed the draft release and tag, set the release PR's label from 'autorelease: tagged' back to 'autorelease: pending', then re-run all jobs of the release.yml run of the released commit."
+            exit 1
+          fi
 
   # ---------------------------------------------------------------------------
   # docs-snapshot — on a real release, freeze the docs for the released minor
@@ -349,113 +400,59 @@ jobs:
   # ---------------------------------------------------------------------------
 
   # ===========================================================================
-  # release-tests — unit + integration tests, re-run on the tagged commit.
+  # release-evidence — proof that the released commit already passed CI. A release
+  # runs no suites: ciwf release-verified-run accepts only a successful
+  # first-attempt merge_group run of ci.yml at this commit that holds the
+  # `release-evidence` artifact, which ci.yml uploads only after its required jobs
+  # succeed. No such run fails release-gate below, and NOTHING publishes.
   #
-  # ci.yml already ran these on the release PR, but a workflow cannot depend on
-  # another workflow's result, so we re-run them here as a hard pre-publish gate
-  # (the mise tasks are the SAME ones ci.yml calls — one source of truth). If any
-  # fail, release-gate below fails and NOTHING publishes; the drafts are cleaned
-  # up by finalize-release.
+  # The merge queue is HEADGREEN, so queue the release PR alone (docs/ci.md,
+  # "Releasing").
   # ===========================================================================
-  release-tests:
-    name: Release tests (${{ matrix.suite.name }})
+  release-evidence:
+    name: Release evidence (CI merge-queue run)
     needs: release-please
     if: ${{ needs.release-please.outputs.releases_created == 'true' }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # Exactly the suites ci.yml runs on the PR (one source of truth). The
-        # core Rust `cargo test` runs inside test-python + test-node + conformance
-        # (each drives cargo test), so there is no separate rust-unit task.
-        suite:
-          - name: python-binding
-            task: ci:test-python
-          - name: node-binding
-            task: ci:test-node
-          - name: conformance
-            task: ci:conformance
-          - name: consumer-samples
-            task: samples:test
-          # Publishability dry-run for the two crates.io crates — catches a
-          # bad/invalid manifest before the release tries to `cargo publish`.
-          - name: crate-package
-            task: ci:check-package
-    env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
-      CARGO_INCREMENTAL: "0"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # actions/checkout v7.0.0
-      # setup-python mirrors ci.yml's conformance job (its legs want a 3.12 on
-      # PATH); harmless for the other suites. Kept unconditional so the matrix
-      # stays uniform.
-      - name: Set up Python 3.12
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
-        with:
-          python-version: '3.12'
-      - name: Install mise toolchain
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28  # v5.7.0
-        with:
-          experimental: true
-      - name: Ensure rust components (rustfmt/clippy)
-        run: mise exec -- rustup component add rustfmt clippy
-      - name: 'Cache pnpm + uv stores'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/.local/share/pnpm/store
-            ~/.cache/uv
-          key: pnpm-uv-${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml', '**/uv.lock') }}
-          restore-keys: |
-            pnpm-uv-${{ runner.os }}-
-      - name: 'Expose Rust on PATH (for sccache)'
-        shell: bash
-        run: dirname "$(mise which cargo)" >> "$GITHUB_PATH"
-      - name: 'sccache (GHA backend)'
-        uses: mozilla-actions/sccache-action@9e7fa8a12102821edf02ca5dbea1acd0f89a2696  # v0.0.10
-      - name: Install TS deps (pnpm)
-        run: mise exec -- pnpm -C packages/typescript install --frozen-lockfile
-      # The consumer-samples leg runs the greeter-cli apps, and the TypeScript one
-      # depends on `prompting-press` via `file:../../../packages/typescript` — which
-      # only resolves once the package is BUILT (napi addon + tsc facade → dist/ +
-      # index.*). ci.yml's samples-test job builds it first; mirror that here so the
-      # TS sample can import the package. Cheap + harmless for the other suites.
-      - name: Build the TS package (for the consumer-samples leg)
-        if: ${{ matrix.suite.name == 'consumer-samples' }}
-        run: mise exec -- pnpm -C packages/typescript run build
-      - name: Run ${{ matrix.suite.task }}
-        run: mise exec -- moon run ${{ matrix.suite.task }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
+    permissions:
+      actions: read
+      contents: read
+    with:
+      workflow: ci.yml
+      name: release-evidence
+      sha: ${{ needs.release-please.outputs.released_sha }}
+      # Required checks can pass before the merge-queue release-evidence job finishes.
+      wait-minutes: 30
 
   # ===========================================================================
   # release-gate — THE single go/no-go gate. Every publish job depends on this
-  # and this alone; it depends on every build matrix + the test matrix. It runs
+  # and this alone; it depends on every build matrix + the CI evidence. It runs
   # `if: always()` and then asserts each dependency's `result == 'success'`, so a
-  # single failed/cancelled build or test suite fails the gate → no publish job
+  # single failed/cancelled build or missing evidence fails the gate → no publish job
   # runs → finalize-release leaves the drafts unpublished. This is the one place
   # that answers "did EVERYTHING pass?".
   # ===========================================================================
   release-gate:
     name: Release gate (all builds + tests green)
-    needs: [release-please, release-tests, build-wheels, build-sdist, build-node]
-    if: ${{ always() && needs.release-please.outputs.releases_created == 'true' }}
+    needs: [release-please, release-evidence, build-wheels, build-sdist, build-node]
+    # Not for a duplicate release: its tags are unknown, so nothing is rolled back.
+    if: ${{ always() && needs.release-please.outputs.releases_created == 'true' && needs.release-please.outputs.duplicate_release != 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # roll back (delete) draft releases + tags if the gate fails
     steps:
-      - name: Assert every build + test suite succeeded
+      - name: Assert every build + the CI evidence succeeded
         id: assert
         env:
-          R_TESTS: ${{ needs.release-tests.result }}
+          R_EVIDENCE: ${{ needs.release-evidence.result }}
           R_WHEELS: ${{ needs.build-wheels.result }}
           R_SDIST: ${{ needs.build-sdist.result }}
           R_NODE: ${{ needs.build-node.result }}
         run: |
           set -euo pipefail
-          echo "release-tests=$R_TESTS build-wheels=$R_WHEELS build-sdist=$R_SDIST build-node=$R_NODE"
+          echo "release-evidence=$R_EVIDENCE build-wheels=$R_WHEELS build-sdist=$R_SDIST build-node=$R_NODE"
           fail=0
-          for pair in "release-tests:$R_TESTS" "build-wheels:$R_WHEELS" "build-sdist:$R_SDIST" "build-node:$R_NODE"; do
+          for pair in "release-evidence:$R_EVIDENCE" "build-wheels:$R_WHEELS" "build-sdist:$R_SDIST" "build-node:$R_NODE"; do
             name="${pair%%:*}"; res="${pair##*:}"
             if [ "$res" != "success" ]; then
               echo "::error::$name did not succeed (result=$res) — blocking all publishes"
@@ -466,7 +463,7 @@ jobs:
             echo "Release gate FAILED — no package will be published."
             exit 1
           fi
-          echo "Release gate PASSED — all builds + tests green; publishing may proceed."
+          echo "Release gate PASSED — all builds green + CI evidence found; publishing may proceed."
 
       # PRE-PUBLISH ROLLBACK. This runs ONLY if the assertion above failed — i.e.
       # BEFORE any publish job runs (publishers depend on this gate succeeding). At
@@ -483,23 +480,39 @@ jobs:
         if: ${{ failure() && steps.assert.outcome == 'failure' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASED_TAGS: ${{ needs.release-please.outputs.released_tags }}
         run: |
           set -euo pipefail
-          VERSION="$(node -e "const m=require('./.release-please-manifest.json');console.log(Object.values(m)[0])")"
-          echo "Gate failed before any publish — rolling back the draft release + tag for v${VERSION}."
-          # Single component-less tag per release (include-component-in-tag: false) →
-          # the tag is exactly "v${VERSION}". (Pre-0.3.2 releases used per-component
-          # tags like "prompting-press-*-v${VERSION}"; those are historical and never
-          # re-rolled by this job.)
-          mapfile -t DRAFT_TAGS < <(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
-            --jq ".[] | select(.isDraft and (.tagName == \"v${VERSION}\")) | .tagName")
-          for tag in "${DRAFT_TAGS[@]:-}"; do
-            [ -z "$tag" ] && continue
+          fail() { echo "::error::Rollback failed: $*. Delete the remaining draft releases and tags by hand before the next release."; exit 1; }
+          # Calls are read into variables, not `< <(...)`, so that a failed call is
+          # never taken for "nothing there".
+          drafts="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft) | "\(.id) \(.tag_name)"')" || fail "cannot list the releases"
+          if [ -n "$RELEASED_TAGS" ] && [ "$RELEASED_TAGS" != "[]" ]; then
+            # Exactly what release-please created in this run. The checkout's
+            # manifest can name another version than the one that was released.
+            tags="$(jq -r '.[]' <<<"$RELEASED_TAGS")" || fail "cannot read released_tags '$RELEASED_TAGS'"
+          else
+            # No reported tags: the draft named by the manifest, if there is one.
+            # Single component-less tag per release (include-component-in-tag: false) →
+            # the tag is exactly "v${VERSION}". (Pre-0.3.2 releases used per-component
+            # tags like "prompting-press-*-v${VERSION}"; those are historical and never
+            # re-rolled by this job.)
+            VERSION="$(node -e "const m=require('./.release-please-manifest.json');console.log(Object.values(m)[0])")"
+            tags="$(awk -v t="v$VERSION" '$2 == t { print $2; exit }' <<<"$drafts")"
+          fi
+          for tag in $tags; do
             echo "Deleting draft release + tag: $tag"
-            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || \
-              gh api --method DELETE "/repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" || true
+            while read -r id name; do
+              [ "$name" = "$tag" ] || continue
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id" || fail "cannot delete draft release $id ($tag)"
+            done <<<"$drafts"
+            refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')" || fail "cannot look up tag $tag"
+            if grep -qxF "refs/tags/$tag" <<<"$refs"; then
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" || fail "cannot delete tag $tag"
+            fi
           done
-          echo "Rolled back ${#DRAFT_TAGS[@]} draft release(s)/tag(s). Fix the gate failure and re-cut."
+          echo "Rolled back: ${tags:-nothing}. Fix the gate failure and re-cut."
 
       # SBOM (CycloneDX) covering the whole workspace — Rust + Python + npm deps.
       # Generated in the gate (after the green assertion, before any publish) so a
@@ -580,7 +593,7 @@ jobs:
     name: Build wheel (${{ matrix.platform.target }})
     needs: release-please
     # Runs on a real release OR a manual build-only smoke test (workflow_dispatch).
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.releases_created == 'true') }}
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.released_sha == github.sha) }}
     runs-on: ${{ matrix.platform.runner }}
     strategy:
       fail-fast: false
@@ -670,7 +683,7 @@ jobs:
     name: Build Python sdist
     needs: release-please
     # Runs on a real release OR a manual build-only smoke test (workflow_dispatch).
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.releases_created == 'true') }}
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.released_sha == github.sha) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -765,7 +778,7 @@ jobs:
     name: Build node addon (${{ matrix.settings.target }})
     needs: release-please
     # Runs on a real release OR a manual build-only smoke test (workflow_dispatch).
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.releases_created == 'true') }}
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.released_sha == github.sha) }}
     runs-on: ${{ matrix.settings.runner }}
     strategy:
       fail-fast: false
@@ -973,7 +986,7 @@ jobs:
   #     no-op.
   #   - A wired registry failed → LEAVE the drafts as drafts, do NOT delete
   #     anything, and fail loudly naming the registry to retry. Recovery = re-run
-  #     release.yml (push to main / re-dispatch): every publish job is idempotent
+  #     the failed jobs of that release.yml run: every publish job is idempotent
   #     (skip-if-already-published), so a re-run publishes ONLY the missing
   #     registry and then finalize flips the drafts. No re-cut, no lost tags.
   #   - Any lagging registry is published later via a re-run (idempotent).
@@ -984,7 +997,9 @@ jobs:
   finalize-release:
     name: Finalize release (flip drafts → public)
     needs: [release-please, publish-crates, publish-python, publish-npm]
-    if: ${{ always() && needs.release-please.outputs.releases_created == 'true' }}
+    # Skipped on a released-commit mismatch or a duplicate release: this run's
+    # checkout is not what was released.
+    if: ${{ always() && needs.release-please.outputs.released_sha == github.sha }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # edit (publish) the draft GitHub Releases

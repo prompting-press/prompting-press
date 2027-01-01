@@ -224,7 +224,15 @@ jobs:
       - name: 'FFI isolation (Principle II / C-02)'
         run: mise exec -- moon run ci:check-ffi
       - name: 'Package contents: crates.io crates (block)'
+        if: github.event_name != 'merge_group'
         run: mise exec -- moon run ci:check-package-contents
+
+      # Publishability dry-run of the two crates.io crates. The release runs no
+      # checks, so the merge queue is where a bad manifest is caught. The moon
+      # task depends on check-package-contents, so the step above skips here.
+      - name: 'Crate packaging dry-run (merge queue only)'
+        if: github.event_name == 'merge_group'
+        run: mise exec -- moon run ci:check-package
 
       # --- lint / format (static analysis, no compile) ---
       - name: 'Lint: Rust (cargo fmt --check)'
@@ -920,3 +928,27 @@ jobs:
         run: mise exec -- moon run integration:test
         env:
           CARGO_TERM_COLOR: always
+
+  # ---------------------------------------------------------------------------
+  # release-evidence — the marker release.yml looks for instead of re-running the
+  # suites (ciwf release-verified-run needs one artifact from the merge_group run).
+  # `needs` lists the ci.yml jobs that `main`'s ruleset requires; without a status
+  # function in `if:`, the job is skipped when any of them did not succeed.
+  # ---------------------------------------------------------------------------
+  release-evidence:
+    name: 'Release evidence marker'
+    if: github.event_name == 'merge_group'
+    needs: [pr-gate, gates, clippy, test-python, test-node, conformance, samples-test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Write the marker
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: printf '%s\n%s\n' "$GITHUB_SHA" "$NEEDS" > release-evidence.txt
+      - name: Upload the marker
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: release-evidence
+          path: release-evidence.txt
+          if-no-files-found: error
