@@ -544,6 +544,56 @@ jobs:
           CARGO_TERM_COLOR: always
 
   # ---------------------------------------------------------------------------
+  # wheel-build — packaging check: the Linux gnu x86_64 leg of release.yml's
+  # build-wheels, with the same steps and no upload, so a wheel packaging break
+  # shows up before a release. The filter matches test-python's.
+  # ---------------------------------------------------------------------------
+  wheel-build:
+    name: 'Python wheel build (linux x86_64)'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.python == 'true' ||
+      needs.changes.outputs.ci == 'true' ||
+      github.event_name == 'merge_group'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        with:
+          python-version: '3.12'
+
+      - name: Install mise toolchain
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28  # v5.7.0
+        env:
+          RUSTC_WRAPPER: ""
+        with:
+          experimental: true
+
+      - name: Fetch crate sources (for offline cargo-about)
+        run: mise exec -- cargo fetch --locked
+
+      - name: Generate third-party license attribution (cargo-about)
+        run: mise exec -- bash scripts/ci/gen-third-party-licenses.sh
+
+      - name: Build abi3 wheel (ci-workflows build-rust)
+        uses: sjors-agentic/ci-workflows/actions/build-rust@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
+        with:
+          target: x86_64-unknown-linux-gnu
+          wheel: maturin-abi3
+          wheel-only: 'true'
+          manylinux: '2_28'
+          zig: 'true'
+          working-directory: packages/python
+          out-dir: dist-wheel
+
+  # ---------------------------------------------------------------------------
   # test-node — spec 005 (same review-I1 lesson): build the prompting-press-node
   # addon + the TS facade and run cargo test + the node:test suites. The `build`
   # matrix only `cargo build`s the workspace and never runs tests, so without this

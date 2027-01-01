@@ -600,9 +600,9 @@ jobs:
       matrix:
         platform:
           # Native runner wherever one is free (public repo ⇒ ubuntu-24.04-arm is
-          # free). maturin-action builds musllinux inside its own musl container
-          # automatically (no QEMU, no zig needed on the Python side), so musl is
-          # covered here too.
+          # free). The Linux legs link with zig on the runner itself (no
+          # container, no QEMU). `manylinux` is set on the gnu legs only; the
+          # musl legs get maturin's musllinux_1_2.
           # Linux glibc (manylinux 2_28) — x86_64 + aarch64 native.
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
@@ -610,21 +610,17 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             manylinux: '2_28'
-          # Linux musl (Alpine/musl libc) — x86_64 + aarch64, built in-container.
+          # Linux musl (Alpine/musl libc) — x86_64 + aarch64.
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-musl
-            manylinux: musllinux_1_2
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
-            manylinux: musllinux_1_2
           # macOS — Apple Silicon only (Intel Mac unsupported).
           - runner: macos-14
             target: aarch64-apple-darwin
-            manylinux: 'off'
           # Windows x64.
           - runner: windows-latest
             target: x86_64-pc-windows-msvc
-            manylinux: 'off'
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # actions/checkout v7.0.0
@@ -635,48 +631,46 @@ jobs:
         with:
           python-version: '3.12'
 
-      # mise + cargo are needed on the runner host to generate the attribution file
-      # below (maturin-action runs in its own container and cannot see them).
+      # mise provides the Rust toolchain, uv (build-rust runs maturin through
+      # uvx) and cargo-about for the attribution file below.
       - name: Install mise toolchain
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28  # v5.7.0
         with:
           experimental: true
 
-      # Populate the cargo registry cache on the RUNNER host: gen-third-party-licenses.sh
-      # runs cargo-about --offline, which harvests license text from the local crate
-      # sources. maturin-action fetches inside its own container, not on the host, so
-      # without this the offline generate would find an empty cache and fail.
+      # Populate the cargo registry cache: gen-third-party-licenses.sh runs
+      # cargo-about --offline, which harvests license text from the local crate
+      # sources.
       - name: Fetch crate sources (for offline cargo-about)
         run: mise exec -- cargo fetch --locked
 
-      # Generate THIRD-PARTY-LICENSES.md BEFORE maturin-action runs. The file must
-      # exist on the runner filesystem at packages/python/THIRD-PARTY-LICENSES.md so
-      # maturin can include it in the wheel (via [tool.maturin].include). maturin-action
-      # executes INSIDE its own container where mise/cargo-about are absent, so
-      # generation must happen on the runner host here, not inside the container. The
-      # file is no longer committed — it is generated at build time (issue #16).
+      # Generate THIRD-PARTY-LICENSES.md BEFORE the build: maturin includes
+      # packages/python/THIRD-PARTY-LICENSES.md in the wheel (via
+      # [tool.maturin].include). The file is not committed (issue #16).
       - name: Generate third-party license attribution (cargo-about)
         run: mise exec -- bash scripts/ci/gen-third-party-licenses.sh
 
-      - name: Build abi3 wheel (maturin-action)
-        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b  # v1.51.0
+      # The crate is a PyO3 library with no binary (wheel-only), and
+      # abi3-py312 (pyo3 feature), so the wheel is always tagged cp312-abi3.
+      # working-directory is the pyproject.toml directory, whose [tool.maturin]
+      # points at the crate. build-rust passes maturin --locked and ignores
+      # `zig` off Linux.
+      - name: Build abi3 wheel (ci-workflows build-rust)
+        uses: sjors-agentic/ci-workflows/actions/build-rust@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
         with:
           target: ${{ matrix.platform.target }}
+          wheel: maturin-abi3
+          wheel-only: 'true'
           manylinux: ${{ matrix.platform.manylinux }}
-          # Working dir = packages/python so maturin reads its [tool.maturin]
-          # (module-name, python-source, manifest-path → the py crate).
+          zig: 'true'
           working-directory: packages/python
-          # No `-i`: the crate is abi3-py312 (pyo3 feature), so maturin auto-
-          # discovers any available interpreter and always tags the wheel
-          # cp312-abi3. Avoids relying on a `python3.12`-named executable, which
-          # the Windows host runner does not provide (it ships `python`).
-          args: --release --out dist
+          out-dir: dist-wheel
 
       - name: Upload wheel artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
           name: wheel-${{ matrix.platform.target }}
-          path: packages/python/dist/*.whl
+          path: packages/python/dist-wheel/*.whl
           if-no-files-found: error
 
   build-sdist:
@@ -694,28 +688,27 @@ jobs:
         with:
           experimental: true
 
-      # Populate the cargo registry cache on the runner host for cargo-about --offline
-      # (same reasoning as build-wheels — maturin-action fetches only in its container).
+      # Populate the cargo registry cache for cargo-about --offline (see
+      # build-wheels).
       - name: Fetch crate sources (for offline cargo-about)
         run: mise exec -- cargo fetch --locked
 
-      # Generate THIRD-PARTY-LICENSES.md before maturin-action packages the sdist.
-      # Same reasoning as build-wheels: the file must exist on the runner host before
-      # the maturin-action container step runs (issue #16).
+      # Generate THIRD-PARTY-LICENSES.md before the sdist is packaged
+      # (issue #16).
       - name: Generate third-party license attribution (cargo-about)
         run: mise exec -- bash scripts/ci/gen-third-party-licenses.sh
 
-      - name: Build sdist (maturin-action)
-        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b  # v1.51.0
+      - name: Build sdist (ci-workflows build-python)
+        uses: sjors-agentic/ci-workflows/actions/build-python@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
         with:
-          command: sdist
+          sdist-only: 'true'
           working-directory: packages/python
-          args: --out dist
+          out-dir: dist-sdist
       - name: Upload sdist artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
           name: sdist
-          path: packages/python/dist/*.tar.gz
+          path: packages/python/dist-sdist/*.tar.gz
           if-no-files-found: error
 
   publish-python:

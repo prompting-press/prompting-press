@@ -105,7 +105,7 @@ python-source = "python"
 # root into this package dir so maturin can include them (paths are relative to
 # pyproject.toml). maturin silently omits a missing include path, so local builds
 # without running the generator first still succeed (the attribution is generated
-# in all release and sdist CI jobs before maturin-action runs).
+# in all release and sdist CI jobs before the build runs).
 include = [
   { path = "THIRD-PARTY-LICENSES.md", format = ["sdist", "wheel"] },
   { path = "LICENSE", format = ["sdist", "wheel"] },
