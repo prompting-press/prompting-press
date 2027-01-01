@@ -26,6 +26,8 @@ tasks / `scripts/ci/*` so every check is locally runnable via
   FFI bindings + run the per-language suites and the conformance corpus.
 - **`build`** — `cargo build --workspace` on ubuntu and windows (FFI link
   paths differ per OS; macOS is built only by `release.yml`).
+- **`release-evidence`** — `merge_group` only: uploads the marker artifact that
+  `release.yml` checks, after the required jobs above succeed.
 
 Speed/cost: `concurrency` cancels superseded PR runs; every job has a
 `timeout-minutes`; Rust builds use `Swatinem/rust-cache` and the pnpm store + uv
@@ -63,6 +65,16 @@ The workflow triggers are in place; enable the queue in **Settings → Branches 
 > the `pull_request` event, so release-please's PRs (and the Cargo.lock-sync /
 > docs-snapshot PRs) get their CI from `ci.yml`'s `on: push` trigger rather than
 > the PR event. They still flow through the merge queue on merge.
+
+## Releasing
+
+`release.yml` runs no test suites. Its `release-evidence` job requires a successful
+first-attempt `merge_group` run of `ci.yml` at the released commit, and fails the
+release without one. The queue groups entries as `HEADGREEN`, so **queue the
+release-please PR alone into an empty queue, and queue nothing else until it
+merges**
+([ciwf `release-verified-run.md`](https://github.com/sjors-agentic/ci-workflows/blob/8ce9e9f44f20fdd27372839b25329b18353f5c1e/docs/release-verified-run.md#why-the-tags-commit-is-the-tested-commit)).
+A rerun of the queue run does not count: queue the PR again instead.
 
 ## Release provenance
 
