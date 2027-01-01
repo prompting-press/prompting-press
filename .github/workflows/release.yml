@@ -55,6 +55,8 @@ jobs:
       # release-please sets releases_created to 'true' when it tags a release.
       # The publish + docs-snapshot jobs read this to gate on an actual release.
       releases_created: ${{ steps.release.outputs.releases_created }}
+      # The one commit release-please released; empty unless it released one.
+      released_sha: ${{ steps.released.outputs.sha }}
       # The lockstep group version for this release (linked-versions ⇒ every
       # component shares it). Read by docs-snapshot to pick the docs bucket.
       # `tag_name` is the source-repo-wide tag; release-please also exposes a
@@ -84,6 +86,21 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+      # release-please can release an earlier merged release PR from a later push
+      # (release-please v17.6.0 src/manifest.ts buildReleases), so the released
+      # commit is not necessarily github.sha. No package is at path ".", so the
+      # action sets no `sha` output, only `<path>--sha` for each released path.
+      - name: Resolve the released commit
+        id: released
+        if: ${{ steps.release.outputs.releases_created == 'true' }}
+        env:
+          RP_OUTPUTS: ${{ toJSON(steps.release.outputs) }}
+        run: |
+          set -euo pipefail
+          sha="$(jq -r '. as $o | [.paths_released | fromjson[] | $o[. + "--sha"] // ""] | unique
+            | if length == 1 then .[0] else "" end' <<<"$RP_OUTPUTS")"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       # ---------------------------------------------------------------------
       # Sync Cargo.lock on the release PR.
@@ -156,6 +173,20 @@ jobs:
           git add Cargo.lock crates/prompting-press/Cargo.toml
           git commit -m "chore: sync Cargo.lock + intra-workspace dep requirement to $VER"
           git push origin "$branch"
+
+      # Last, so that a mismatch does not skip the lock sync above. Failing this
+      # job skips the evidence, docs and publish jobs; the build jobs compare
+      # `released_sha` themselves because they run under `always()`.
+      - name: Require the released commit to be this commit
+        if: ${{ !cancelled() && steps.release.outputs.releases_created == 'true' }}
+        env:
+          RELEASED_SHA: ${{ steps.released.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$RELEASED_SHA" != "$GITHUB_SHA" ]; then
+            echo "::error::release-please released '${RELEASED_SHA:-no single commit}', but this run is for $GITHUB_SHA. Nothing is built or published. Re-run the release from its own commit: check that release-gate removed the draft release and tag, set the release PR's label from 'autorelease: tagged' back to 'autorelease: pending', then re-run all jobs of the release.yml run of the released commit."
+            exit 1
+          fi
 
   # ---------------------------------------------------------------------------
   # docs-snapshot — on a real release, freeze the docs for the released minor
@@ -371,6 +402,7 @@ jobs:
     with:
       workflow: ci.yml
       name: release-evidence
+      sha: ${{ needs.release-please.outputs.released_sha }}
 
   # ===========================================================================
   # release-gate — THE single go/no-go gate. Every publish job depends on this
@@ -524,7 +556,7 @@ jobs:
     name: Build wheel (${{ matrix.platform.target }})
     needs: release-please
     # Runs on a real release OR a manual build-only smoke test (workflow_dispatch).
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.releases_created == 'true') }}
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.released_sha == github.sha) }}
     runs-on: ${{ matrix.platform.runner }}
     strategy:
       fail-fast: false
@@ -614,7 +646,7 @@ jobs:
     name: Build Python sdist
     needs: release-please
     # Runs on a real release OR a manual build-only smoke test (workflow_dispatch).
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.releases_created == 'true') }}
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.released_sha == github.sha) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -709,7 +741,7 @@ jobs:
     name: Build node addon (${{ matrix.settings.target }})
     needs: release-please
     # Runs on a real release OR a manual build-only smoke test (workflow_dispatch).
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.releases_created == 'true') }}
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.released_sha == github.sha) }}
     runs-on: ${{ matrix.settings.runner }}
     strategy:
       fail-fast: false
