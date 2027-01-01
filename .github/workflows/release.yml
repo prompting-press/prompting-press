@@ -48,6 +48,8 @@ jobs:
   # ---------------------------------------------------------------------------
   release-please:
     name: Release Please
+    # A manual dispatch is build-only (see `on:`), so it never cuts a release.
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     outputs:
       # release-please sets releases_created to 'true' when it tags a release.
@@ -349,113 +351,55 @@ jobs:
   # ---------------------------------------------------------------------------
 
   # ===========================================================================
-  # release-tests — unit + integration tests, re-run on the tagged commit.
+  # release-evidence — proof that the released commit already passed CI. A release
+  # runs no suites: ciwf release-verified-run accepts only a successful
+  # first-attempt merge_group run of ci.yml at this commit that holds the
+  # `release-evidence` artifact, which ci.yml uploads only after its required jobs
+  # succeed. No such run fails release-gate below, and NOTHING publishes.
   #
-  # ci.yml already ran these on the release PR, but a workflow cannot depend on
-  # another workflow's result, so we re-run them here as a hard pre-publish gate
-  # (the mise tasks are the SAME ones ci.yml calls — one source of truth). If any
-  # fail, release-gate below fails and NOTHING publishes; the drafts are cleaned
-  # up by finalize-release.
+  # The merge queue is HEADGREEN, so queue the release PR alone (docs/ci.md,
+  # "Releasing").
   # ===========================================================================
-  release-tests:
-    name: Release tests (${{ matrix.suite.name }})
+  release-evidence:
+    name: Release evidence (CI merge-queue run)
     needs: release-please
     if: ${{ needs.release-please.outputs.releases_created == 'true' }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # Exactly the suites ci.yml runs on the PR (one source of truth). The
-        # core Rust `cargo test` runs inside test-python + test-node + conformance
-        # (each drives cargo test), so there is no separate rust-unit task.
-        suite:
-          - name: python-binding
-            task: ci:test-python
-          - name: node-binding
-            task: ci:test-node
-          - name: conformance
-            task: ci:conformance
-          - name: consumer-samples
-            task: samples:test
-          # Publishability dry-run for the two crates.io crates — catches a
-          # bad/invalid manifest before the release tries to `cargo publish`.
-          - name: crate-package
-            task: ci:check-package
-    env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
-      CARGO_INCREMENTAL: "0"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # actions/checkout v7.0.0
-      # setup-python mirrors ci.yml's conformance job (its legs want a 3.12 on
-      # PATH); harmless for the other suites. Kept unconditional so the matrix
-      # stays uniform.
-      - name: Set up Python 3.12
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
-        with:
-          python-version: '3.12'
-      - name: Install mise toolchain
-        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28  # v5.7.0
-        with:
-          experimental: true
-      - name: Ensure rust components (rustfmt/clippy)
-        run: mise exec -- rustup component add rustfmt clippy
-      - name: 'Cache pnpm + uv stores'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/.local/share/pnpm/store
-            ~/.cache/uv
-          key: pnpm-uv-${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml', '**/uv.lock') }}
-          restore-keys: |
-            pnpm-uv-${{ runner.os }}-
-      - name: 'Expose Rust on PATH (for sccache)'
-        shell: bash
-        run: dirname "$(mise which cargo)" >> "$GITHUB_PATH"
-      - name: 'sccache (GHA backend)'
-        uses: mozilla-actions/sccache-action@9e7fa8a12102821edf02ca5dbea1acd0f89a2696  # v0.0.10
-      - name: Install TS deps (pnpm)
-        run: mise exec -- pnpm -C packages/typescript install --frozen-lockfile
-      # The consumer-samples leg runs the greeter-cli apps, and the TypeScript one
-      # depends on `prompting-press` via `file:../../../packages/typescript` — which
-      # only resolves once the package is BUILT (napi addon + tsc facade → dist/ +
-      # index.*). ci.yml's samples-test job builds it first; mirror that here so the
-      # TS sample can import the package. Cheap + harmless for the other suites.
-      - name: Build the TS package (for the consumer-samples leg)
-        if: ${{ matrix.suite.name == 'consumer-samples' }}
-        run: mise exec -- pnpm -C packages/typescript run build
-      - name: Run ${{ matrix.suite.task }}
-        run: mise exec -- moon run ${{ matrix.suite.task }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@8ce9e9f44f20fdd27372839b25329b18353f5c1e # v3.15.0
+    permissions:
+      actions: read
+      contents: read
+    with:
+      workflow: ci.yml
+      name: release-evidence
 
   # ===========================================================================
   # release-gate — THE single go/no-go gate. Every publish job depends on this
-  # and this alone; it depends on every build matrix + the test matrix. It runs
+  # and this alone; it depends on every build matrix + the CI evidence. It runs
   # `if: always()` and then asserts each dependency's `result == 'success'`, so a
-  # single failed/cancelled build or test suite fails the gate → no publish job
+  # single failed/cancelled build or missing evidence fails the gate → no publish job
   # runs → finalize-release leaves the drafts unpublished. This is the one place
   # that answers "did EVERYTHING pass?".
   # ===========================================================================
   release-gate:
     name: Release gate (all builds + tests green)
-    needs: [release-please, release-tests, build-wheels, build-sdist, build-node]
+    needs: [release-please, release-evidence, build-wheels, build-sdist, build-node]
     if: ${{ always() && needs.release-please.outputs.releases_created == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # roll back (delete) draft releases + tags if the gate fails
     steps:
-      - name: Assert every build + test suite succeeded
+      - name: Assert every build + the CI evidence succeeded
         id: assert
         env:
-          R_TESTS: ${{ needs.release-tests.result }}
+          R_EVIDENCE: ${{ needs.release-evidence.result }}
           R_WHEELS: ${{ needs.build-wheels.result }}
           R_SDIST: ${{ needs.build-sdist.result }}
           R_NODE: ${{ needs.build-node.result }}
         run: |
           set -euo pipefail
-          echo "release-tests=$R_TESTS build-wheels=$R_WHEELS build-sdist=$R_SDIST build-node=$R_NODE"
+          echo "release-evidence=$R_EVIDENCE build-wheels=$R_WHEELS build-sdist=$R_SDIST build-node=$R_NODE"
           fail=0
-          for pair in "release-tests:$R_TESTS" "build-wheels:$R_WHEELS" "build-sdist:$R_SDIST" "build-node:$R_NODE"; do
+          for pair in "release-evidence:$R_EVIDENCE" "build-wheels:$R_WHEELS" "build-sdist:$R_SDIST" "build-node:$R_NODE"; do
             name="${pair%%:*}"; res="${pair##*:}"
             if [ "$res" != "success" ]; then
               echo "::error::$name did not succeed (result=$res) — blocking all publishes"
@@ -466,7 +410,7 @@ jobs:
             echo "Release gate FAILED — no package will be published."
             exit 1
           fi
-          echo "Release gate PASSED — all builds + tests green; publishing may proceed."
+          echo "Release gate PASSED — all builds green + CI evidence found; publishing may proceed."
 
       # PRE-PUBLISH ROLLBACK. This runs ONLY if the assertion above failed — i.e.
       # BEFORE any publish job runs (publishers depend on this gate succeeding). At
@@ -973,7 +917,7 @@ jobs:
   #     no-op.
   #   - A wired registry failed → LEAVE the drafts as drafts, do NOT delete
   #     anything, and fail loudly naming the registry to retry. Recovery = re-run
-  #     release.yml (push to main / re-dispatch): every publish job is idempotent
+  #     the failed jobs of that release.yml run: every publish job is idempotent
   #     (skip-if-already-published), so a re-run publishes ONLY the missing
   #     registry and then finalize flips the drafts. No re-cut, no lost tags.
   #   - Any lagging registry is published later via a re-run (idempotent).
