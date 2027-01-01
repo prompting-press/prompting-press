@@ -57,6 +57,10 @@ jobs:
       releases_created: ${{ steps.release.outputs.releases_created }}
       # The one commit release-please released; empty unless it released one.
       released_sha: ${{ steps.released.outputs.sha }}
+      # JSON list of the tags release-please created; what release-gate rolls back.
+      released_tags: ${{ steps.released.outputs.tags }}
+      # 'true' when one component was released twice; nothing above is resolved.
+      duplicate_release: ${{ steps.released.outputs.duplicate }}
       # The lockstep group version for this release (linked-versions ⇒ every
       # component shares it). Read by docs-snapshot to pick the docs bucket.
       # `tag_name` is the source-repo-wide tag; release-please also exposes a
@@ -91,16 +95,24 @@ jobs:
       # (release-please v17.6.0 src/manifest.ts buildReleases), so the released
       # commit is not necessarily github.sha. No package is at path ".", so the
       # action sets no `sha` output, only `<path>--sha` for each released path.
-      - name: Resolve the released commit
+      - name: Resolve the released commit and tags
         id: released
         if: ${{ steps.release.outputs.releases_created == 'true' }}
         env:
           RP_OUTPUTS: ${{ toJSON(steps.release.outputs) }}
         run: |
           set -euo pipefail
+          # Two releases of one component share their `<path>--*` outputs, so only
+          # the last one's commit and tag survive: resolve neither.
+          if jq -e '.paths_released | fromjson | length != (unique | length)' <<<"$RP_OUTPUTS" >/dev/null; then
+            echo "duplicate=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           sha="$(jq -r '. as $o | [.paths_released | fromjson[] | $o[. + "--sha"] // ""] | unique
             | if length == 1 then .[0] else "" end' <<<"$RP_OUTPUTS")"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          tags="$(jq -c '. as $o | [.paths_released | fromjson[] | $o[. + "--tag_name"] // empty] | unique' <<<"$RP_OUTPUTS")"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
       # ---------------------------------------------------------------------
       # Sync Cargo.lock on the release PR.
@@ -180,9 +192,15 @@ jobs:
       - name: Require the released commit to be this commit
         if: ${{ !cancelled() && steps.release.outputs.releases_created == 'true' }}
         env:
+          DUPLICATE: ${{ steps.released.outputs.duplicate }}
+          PATHS_RELEASED: ${{ steps.release.outputs.paths_released }}
           RELEASED_SHA: ${{ steps.released.outputs.sha }}
         run: |
           set -euo pipefail
+          if [ "$DUPLICATE" = "true" ]; then
+            echo "::error::Two releases were cut for the same component in this run (paths_released: $PATHS_RELEASED), so their identities were overwritten. Nothing is built or published, and nothing is rolled back: a maintainer must reconcile the tags and draft releases by hand."
+            exit 1
+          fi
           if [ "$RELEASED_SHA" != "$GITHUB_SHA" ]; then
             echo "::error::release-please released '${RELEASED_SHA:-no single commit}', but this run is for $GITHUB_SHA. Nothing is built or published. Re-run the release from its own commit: check that release-gate removed the draft release and tag, set the release PR's label from 'autorelease: tagged' back to 'autorelease: pending', then re-run all jobs of the release.yml run of the released commit."
             exit 1
@@ -417,7 +435,8 @@ jobs:
   release-gate:
     name: Release gate (all builds + tests green)
     needs: [release-please, release-evidence, build-wheels, build-sdist, build-node]
-    if: ${{ always() && needs.release-please.outputs.releases_created == 'true' }}
+    # Not for a duplicate release: its tags are unknown, so nothing is rolled back.
+    if: ${{ always() && needs.release-please.outputs.releases_created == 'true' && needs.release-please.outputs.duplicate_release != 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # roll back (delete) draft releases + tags if the gate fails
@@ -461,23 +480,39 @@ jobs:
         if: ${{ failure() && steps.assert.outcome == 'failure' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASED_TAGS: ${{ needs.release-please.outputs.released_tags }}
         run: |
           set -euo pipefail
-          VERSION="$(node -e "const m=require('./.release-please-manifest.json');console.log(Object.values(m)[0])")"
-          echo "Gate failed before any publish — rolling back the draft release + tag for v${VERSION}."
-          # Single component-less tag per release (include-component-in-tag: false) →
-          # the tag is exactly "v${VERSION}". (Pre-0.3.2 releases used per-component
-          # tags like "prompting-press-*-v${VERSION}"; those are historical and never
-          # re-rolled by this job.)
-          mapfile -t DRAFT_TAGS < <(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
-            --jq ".[] | select(.isDraft and (.tagName == \"v${VERSION}\")) | .tagName")
-          for tag in "${DRAFT_TAGS[@]:-}"; do
-            [ -z "$tag" ] && continue
+          fail() { echo "::error::Rollback failed: $*. Delete the remaining draft releases and tags by hand before the next release."; exit 1; }
+          # Calls are read into variables, not `< <(...)`, so that a failed call is
+          # never taken for "nothing there".
+          drafts="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft) | "\(.id) \(.tag_name)"')" || fail "cannot list the releases"
+          if [ -n "$RELEASED_TAGS" ] && [ "$RELEASED_TAGS" != "[]" ]; then
+            # Exactly what release-please created in this run. The checkout's
+            # manifest can name another version than the one that was released.
+            tags="$(jq -r '.[]' <<<"$RELEASED_TAGS")" || fail "cannot read released_tags '$RELEASED_TAGS'"
+          else
+            # No reported tags: the draft named by the manifest, if there is one.
+            # Single component-less tag per release (include-component-in-tag: false) →
+            # the tag is exactly "v${VERSION}". (Pre-0.3.2 releases used per-component
+            # tags like "prompting-press-*-v${VERSION}"; those are historical and never
+            # re-rolled by this job.)
+            VERSION="$(node -e "const m=require('./.release-please-manifest.json');console.log(Object.values(m)[0])")"
+            tags="$(awk -v t="v$VERSION" '$2 == t { print $2; exit }' <<<"$drafts")"
+          fi
+          for tag in $tags; do
             echo "Deleting draft release + tag: $tag"
-            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || \
-              gh api --method DELETE "/repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" || true
+            while read -r id name; do
+              [ "$name" = "$tag" ] || continue
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id" || fail "cannot delete draft release $id ($tag)"
+            done <<<"$drafts"
+            refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')" || fail "cannot look up tag $tag"
+            if grep -qxF "refs/tags/$tag" <<<"$refs"; then
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" || fail "cannot delete tag $tag"
+            fi
           done
-          echo "Rolled back ${#DRAFT_TAGS[@]} draft release(s)/tag(s). Fix the gate failure and re-cut."
+          echo "Rolled back: ${tags:-nothing}. Fix the gate failure and re-cut."
 
       # SBOM (CycloneDX) covering the whole workspace — Rust + Python + npm deps.
       # Generated in the gate (after the green assertion, before any publish) so a
@@ -962,7 +997,9 @@ jobs:
   finalize-release:
     name: Finalize release (flip drafts → public)
     needs: [release-please, publish-crates, publish-python, publish-npm]
-    if: ${{ always() && needs.release-please.outputs.releases_created == 'true' }}
+    # Skipped on a released-commit mismatch or a duplicate release: this run's
+    # checkout is not what was released.
+    if: ${{ always() && needs.release-please.outputs.released_sha == github.sha }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # edit (publish) the draft GitHub Releases
