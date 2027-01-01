@@ -385,9 +385,11 @@ jobs:
   # ARCHITECTURE — full multi-platform native artifacts:
   #   crates.io  → publish-crates            (pure source; one Linux job)
   #   PyPI       → build-wheels ▸ publish-python
-  #                  build-wheels: maturin-action matrix (manylinux + musllinux
-  #                  x86_64/aarch64, macOS x86_64/aarch64, Windows x64) builds one
-  #                  abi3-py312 wheel per platform + an sdist; publish-python
+  #                  build-wheels: ci-workflows build-rust (wheel-only, maturin)
+  #                  matrix (manylinux_2_28 + musllinux_1_2 x86_64/aarch64, macOS
+  #                  arm64, Windows x64) builds one abi3-py312 wheel per platform;
+  #                  build-sdist (ci-workflows build-python, sdist-only) builds
+  #                  the sdist; publish-python
   #                  gathers every wheel and uploads them in one Trusted-Publisher
   #                  call so `pip install` resolves on every OS.
   #   npm        → build-node ▸ publish-npm
@@ -595,6 +597,10 @@ jobs:
     # Runs on a real release OR a manual build-only smoke test (workflow_dispatch).
     if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.released_sha == github.sha) }}
     runs-on: ${{ matrix.platform.runner }}
+    env:
+      # The published macOS wheel is macosx_11_0_arm64; pin the floor so a new
+      # runner image or toolchain default cannot raise it. Ignored off macOS.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     strategy:
       fail-fast: false
       matrix:
@@ -615,8 +621,9 @@ jobs:
             target: x86_64-unknown-linux-musl
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
-          # macOS — Apple Silicon only (Intel Mac unsupported).
-          - runner: macos-14
+          # macOS — Apple Silicon only (Intel Mac unsupported). macos-14 is no
+          # longer offered (dispatch 53159246341: "configuration not supported").
+          - runner: macos-15
             target: aarch64-apple-darwin
           # Windows x64.
           - runner: windows-latest
@@ -789,8 +796,9 @@ jobs:
             target: x86_64-unknown-linux-musl
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
-          # macOS — Apple Silicon only (Intel Mac unsupported).
-          - runner: macos-14
+          # macOS — Apple Silicon only (Intel Mac unsupported). macos-14 is no
+          # longer offered (dispatch 53159246341: "configuration not supported").
+          - runner: macos-15
             target: aarch64-apple-darwin
           - runner: windows-latest
             target: x86_64-pc-windows-msvc
@@ -798,6 +806,8 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
+      # Same macOS floor as the wheels (macOS 11); ignored off macOS.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # actions/checkout v7.0.0
