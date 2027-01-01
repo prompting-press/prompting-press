@@ -224,10 +224,12 @@ jobs:
       - name: 'FFI isolation (Principle II / C-02)'
         run: mise exec -- moon run ci:check-ffi
       - name: 'Package contents: crates.io crates (block)'
+        if: github.event_name != 'merge_group'
         run: mise exec -- moon run ci:check-package-contents
 
       # Publishability dry-run of the two crates.io crates. The release runs no
-      # checks, so the merge queue is where a bad manifest is caught.
+      # checks, so the merge queue is where a bad manifest is caught. The moon
+      # task depends on check-package-contents, so the step above skips here.
       - name: 'Crate packaging dry-run (merge queue only)'
         if: github.event_name == 'merge_group'
         run: mise exec -- moon run ci:check-package
