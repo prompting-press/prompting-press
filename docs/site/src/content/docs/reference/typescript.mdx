@@ -442,7 +442,7 @@ The selected variant arm. Absent means the reserved `default` variant.
 interface Message
 ```
 
-One resolved message in a composition's output: a role-tagged rendered string. `role` is the prompt definition's role stringified (`"system"` / `"user"` / `"assistant"`); `text` is that prompt rendered with the entry's own validated value. Surfaced as a plain JS object `&#123; role, text &#125;`; a message is produced by [`Composition::resolve`], never constructed from JS.
+One resolved message in a composition's output: a role-tagged rendered string. `role` is the prompt definition's role stringified (`"system"` / `"user"` / `"assistant"`); `text` is that prompt rendered with the entry's own validated value. Surfaced as a plain JS object `&#123; role, text &#125;`; a message is produced by the TS facade's `Composition`, never constructed from JS.
 
 #### `role`
 

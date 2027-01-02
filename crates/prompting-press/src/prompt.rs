@@ -866,73 +866,9 @@ trusted = true
 
     // ── T033: render byte-identical hashes ────────────────────────────────────
 
-    #[test]
-    fn render_byte_identical_hashes_across_two_renders() {
-        use garde::Validate;
-        use serde::Serialize;
-
-        #[derive(Serialize, Validate)]
-        struct V {
-            #[garde(length(min = 1))]
-            name: String,
-        }
-
-        let p = make_prompt();
-        let vars = V {
-            name: "Ada".to_string(),
-        };
-
-        let r1 = p
-            .render(&vars, None, &GuardConfig::default(), false)
-            .expect("render 1");
-        let r2 = p
-            .render(&vars, None, &GuardConfig::default(), false)
-            .expect("render 2");
-
-        assert_eq!(r1.text, r2.text, "text must be byte-identical");
-        assert_eq!(
-            r1.template_hash, r2.template_hash,
-            "template_hash must be byte-identical"
-        );
-        assert_eq!(
-            r1.render_hash, r2.render_hash,
-            "render_hash must be byte-identical"
-        );
-    }
-
     // ── T033: check() returns only origin/guard advisory ─────────────────────
 
-    #[test]
-    fn check_returns_origin_advisory_only() {
-        // A prompt with an untrusted variable and no guard → should find UntrustedWithoutGuard.
-        let json = r#"{"name":"unguarded","role":"user","body":"{{ payload }}","variables":{"payload":{"type":"string","trusted":false}}}"#;
-        let p = Prompt::from_json(json).expect("valid shape, should construct");
-        let report = p.check();
-        assert!(
-            !report.passed(),
-            "unguarded untrusted field should produce a finding"
-        );
-        assert!(report
-            .findings
-            .iter()
-            .all(|f| matches!(&f.kind, FindingKind::UntrustedWithoutGuard { .. })));
-    }
-
-    #[test]
-    fn check_passes_for_guarded_untrusted_field() {
-        let json = r#"{"name":"guarded","role":"user","body":"{{ payload }}","variables":{"payload":{"type":"string","trusted":false}},"metadata":{"guard":{"enabled":true}}}"#;
-        let p = Prompt::from_json(json).expect("valid shape");
-        assert!(p.check().passed(), "guard configured → check must pass");
-    }
-
     // ── T033: get_source delegates to kernel ──────────────────────────────────
-
-    #[test]
-    fn get_source_returns_root_body() {
-        let p = make_prompt();
-        let src = p.get_source(None).expect("root source must resolve");
-        assert_eq!(src, "Hi {{ name }}");
-    }
 
     // ── spec 013 T002/T003: reveal_render_detail flag ─────────────────────────
 

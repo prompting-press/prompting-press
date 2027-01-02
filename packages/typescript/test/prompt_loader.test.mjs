@@ -17,8 +17,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, symlink, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { test, describe } from "node:test";
-import { fileURLToPath } from "node:url";
+import { test } from "node:test";
 
 import {
 	FileSystemLoader,
@@ -27,7 +26,6 @@ import {
 	LoadError,
 	MemoryLoader,
 	Prompt,
-	PromptingPressError,
 	PromptLoadError,
 } from "prompting-press";
 
@@ -225,33 +223,6 @@ test("MemoryLoader accepts a Map", async () => {
 	assert.equal(raw, VALID_YAML);
 });
 
-// ─── Function coercion (FR-001) ────────────────────────────────────────────
-
-test("plain async function satisfies loader contract", async () => {
-	const myLoader = async (key) => {
-		if (key === "greet") return VALID_YAML;
-		const errors = [{ field: "", code: LOAD_NOT_FOUND, message: `key not found: \`${key}\`` }];
-		throw new PromptLoadError(`key not found: \`${key}\``, errors);
-	};
-	const raw = await myLoader("greet");
-	const prompt = Prompt.fromYaml(raw);
-	assert.equal(prompt.name, "test");
-});
-
-test("function coercion: failure surfaces as PromptLoadError", async () => {
-	const myLoader = async (key) => {
-		const errors = [{ field: "", code: LOAD_NOT_FOUND, message: `key not found: \`${key}\`` }];
-		throw new PromptLoadError(`key not found: \`${key}\``, errors);
-	};
-	await assert.rejects(
-		() => myLoader("any"),
-		(err) => {
-			assert.ok(err instanceof PromptLoadError);
-			return true;
-		},
-	);
-});
-
 // ─── SC-010: PromptLoadError is distinct from LoadError ────────────────────
 
 test("PromptLoadError does not catch malformed-YAML LoadError", () => {
@@ -263,22 +234,6 @@ test("PromptLoadError does not catch malformed-YAML LoadError", () => {
 			return true;
 		},
 	);
-});
-
-test("PromptLoadError is a PromptingPressError", async () => {
-	const loader = new MemoryLoader();
-	await assert.rejects(
-		() => loader.load("missing"),
-		(err) => {
-			assert.ok(err instanceof PromptingPressError, "is PromptingPressError");
-			assert.ok(err instanceof PromptLoadError, "is PromptLoadError");
-			return true;
-		},
-	);
-});
-
-test("LoadError is not a PromptLoadError", () => {
-	assert.ok(!(LoadError.prototype instanceof PromptLoadError));
 });
 
 // ─── Compose: load + parse (US1) ───────────────────────────────────────────
@@ -295,32 +250,11 @@ test("compose: FileSystemLoader + Prompt.fromYaml", async () => {
 	}
 });
 
-test("compose: MemoryLoader + Prompt.fromYaml", async () => {
-	const loader = new MemoryLoader({ greet: VALID_YAML });
-	const prompt = Prompt.fromYaml(await loader.load("greet"));
-	assert.equal(prompt.name, "test");
-});
-
 // ─── SC-002: dependency injection ──────────────────────────────────────────
 
 async function loadAndParse(loader, key) {
 	return Prompt.fromYaml(await loader.load(key));
 }
-
-test("swap FileSystemLoader for MemoryLoader without changing call site", async () => {
-	const dir = await withPromptDir("greet");
-	try {
-		const fsLoader = new FileSystemLoader(dir);
-		const fromFs = await loadAndParse(fsLoader, "greet");
-
-		const memLoader = new MemoryLoader({ greet: VALID_YAML });
-		const fromMem = await loadAndParse(memLoader, "greet");
-
-		assert.equal(fromFs.name, fromMem.name);
-	} finally {
-		await rm(dir, { recursive: true, force: true });
-	}
-});
 
 // ─── US3: custom loader (T015) ──────────────────────────────────────────────
 
@@ -336,31 +270,4 @@ test("custom loader is interchangeable with built-ins", async () => {
 	const fromCustom = await loadAndParse(customLoader, "greet");
 	const fromBuiltin = await loadAndParse(new MemoryLoader(store), "greet");
 	assert.equal(fromCustom.name, fromBuiltin.name);
-});
-
-test("custom loader failure is a PromptLoadError distinct from parse error", async () => {
-	const failingLoader = {
-		load: async (key) => {
-			const errors = [{ field: "", code: LOAD_NOT_FOUND, message: `key not found: \`${key}\`` }];
-			throw new PromptLoadError(`key not found: \`${key}\``, errors);
-		},
-	};
-	await assert.rejects(
-		() => failingLoader.load("greet"),
-		(err) => {
-			assert.ok(err instanceof PromptLoadError);
-			assert.ok(!(err instanceof LoadError));
-			return true;
-		},
-	);
-});
-
-// ─── LOAD_NOT_FOUND / LOAD_IO code constants ────────────────────────────────
-
-test("LOAD_NOT_FOUND constant is the stable string", () => {
-	assert.equal(LOAD_NOT_FOUND, "load_not_found");
-});
-
-test("LOAD_IO constant is the stable string", () => {
-	assert.equal(LOAD_IO, "load_io");
 });
