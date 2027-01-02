@@ -102,6 +102,13 @@ impl std::error::Error for KernelError {}
 mod tests {
     use super::KernelError;
 
+    // Downstream code compares errors and boxes them as `dyn Error`; losing either
+    // trait must fail the build.
+    const _: () = {
+        const fn assert_traits<E: PartialEq + std::error::Error>() {}
+        assert_traits::<KernelError>();
+    };
+
     #[test]
     fn display_is_human_readable() {
         let e = KernelError::UnknownVariant {

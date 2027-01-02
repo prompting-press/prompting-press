@@ -201,8 +201,8 @@ fn constructed_object_is_on_equal_footing() {
 fn malformed_yaml_errors() {
     let err = Prompt::from_yaml("not: : valid: yaml").expect_err("malformed YAML must error");
     assert!(
-        matches!(err, ConsumerError::Load(_)),
-        "expected ConsumerError::Load, got {err:?}"
+        matches!(&err, ConsumerError::Load(detail) if !detail.is_empty()),
+        "expected ConsumerError::Load with a diagnostic, got {err:?}"
     );
 }
 
