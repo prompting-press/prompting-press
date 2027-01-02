@@ -113,5 +113,14 @@ mod tests {
             name: "article".to_string(),
         };
         assert_eq!(e.to_string(), "undefined variable at render: `article`");
+
+        let detail = || "the detail".to_string();
+        for e in [
+            KernelError::Parse { detail: detail() },
+            KernelError::Render { detail: detail() },
+            KernelError::ExcludedFeature { detail: detail() },
+        ] {
+            assert!(e.to_string().ends_with(": the detail"), "{e:?} shows `{e}`");
+        }
     }
 }

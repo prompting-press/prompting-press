@@ -18,6 +18,7 @@ Validates FR-001/FR-002/FR-003/FR-004/FR-010 from the Python binding surface:
 
 from __future__ import annotations
 
+import prompting_press
 import pytest
 from prompting_press import Prompt, PromptRenderError
 from pydantic import BaseModel
@@ -191,3 +192,14 @@ def test_reveal_false_scrubs_render_detail() -> None:
 # ---------------------------------------------------------------------------
 # No-implicit-enable: the flag is ONLY per-call; no global/ambient path (FR-003 / SC-003)
 # ---------------------------------------------------------------------------
+
+
+def test_no_module_level_reveal_switch() -> None:
+    """The opt-in exists only as a per-call kwarg; nothing enables it globally (FR-003 / SC-003)."""
+    for name in (
+        "reveal_render_detail",
+        "unsafe_reveal_render_detail",
+        "enable_render_detail",
+        "render_detail_enabled",
+    ):
+        assert not hasattr(prompting_press, name), f"module-level toggle {name!r} must not exist"

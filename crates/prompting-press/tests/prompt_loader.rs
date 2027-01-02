@@ -17,8 +17,7 @@
 use std::collections::HashMap;
 
 use prompting_press::error::code;
-use prompting_press::loader::{FileSystemLoader, MemoryLoader, PromptLoader};
-use prompting_press::{Prompt, PromptLoadError};
+use prompting_press::{FileSystemLoader, MemoryLoader, Prompt, PromptLoadError, PromptLoader};
 
 // ─── minimal valid YAML fixture ─────────────────────────────────────────────
 
@@ -60,6 +59,34 @@ fn filesystem_loader_miss_returns_not_found() {
     );
     let row = err.to_field_error();
     assert_eq!(row.code, code::LOAD_NOT_FOUND);
+}
+
+#[test]
+fn filesystem_loader_absent_base_is_not_found_at_construction() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let Err(err) = FileSystemLoader::with_base(dir.path().join("absent")) else {
+        panic!("an absent base must fail at construction");
+    };
+    assert!(
+        matches!(err, PromptLoadError::NotFound { .. }),
+        "got {err:?}"
+    );
+}
+
+#[test]
+fn load_error_display_carries_key_and_code() {
+    let key = "greet".to_string();
+    let detail = "disk full".to_string();
+    for (err, code) in [
+        (
+            PromptLoadError::NotFound { key: key.clone() },
+            code::LOAD_NOT_FOUND,
+        ),
+        (PromptLoadError::Io { key, detail }, code::LOAD_IO),
+    ] {
+        let shown = err.to_string();
+        assert!(shown.contains("greet") && shown.contains(code), "{shown}");
+    }
 }
 
 // ─── FileSystemLoader: traversal guard (SC-008) ──────────────────────────────

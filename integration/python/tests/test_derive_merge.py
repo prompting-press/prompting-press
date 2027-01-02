@@ -2,9 +2,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Installed-wheel smoke: derive(..., strategy=MergeStrategy.MERGE) marshals variables and metadata.
+"""Installed-wheel smoke: derive() marshals both MergeStrategy members.
 
-Replace semantics and the rest of Merge are covered by the core unit tests and the conformance
+The rest of the Replace and Merge semantics is covered by the core unit tests and the conformance
 fixture.
 """
 
@@ -57,3 +57,15 @@ def test_derive_merge_unions_metadata_child_wins_on_collision() -> None:
     assert meta.get("base_key") == "base_val"
     assert meta.get("overlay_key") == "overlay_val"
     assert meta.get("shared") == "from_overlay"
+
+
+# ─── REPLACE — explicit strategy equals the default ───────────────────────────
+
+
+def test_derive_replace_discards_base_metadata() -> None:
+    base = Prompt({**BASE_DEF, "metadata": {"base_key": "base_val"}})
+    overlay = {"metadata": {"overlay_key": "overlay_val"}}
+    derived = base.derive(overlay, strategy=MergeStrategy.REPLACE)
+    assert derived.metadata == {"overlay_key": "overlay_val"}
+    assert derived.metadata == base.derive(overlay).metadata
+    assert base.metadata == {"base_key": "base_val"}

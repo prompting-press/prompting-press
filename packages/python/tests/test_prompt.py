@@ -467,3 +467,7 @@ def test_registry_is_not_part_of_the_public_surface() -> None:
     """The pre-008 `Registry` is gone: not in `__all__`, not an attribute of the package."""
     assert "Registry" not in prompting_press.__all__
     assert not hasattr(prompting_press, "Registry")
+
+
+def test_prompt_repr_shows_name_and_role() -> None:
+    assert repr(Prompt(SIMPLE_DEF)) == 'Prompt(name="simple", role="user")'

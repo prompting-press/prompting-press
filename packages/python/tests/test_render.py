@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 import traceback
 
+import prompting_press
 import pydantic
 import pytest
 from prompting_press import (
@@ -445,3 +446,8 @@ def test_get_source_unknown_variant_raises_render_error() -> None:
 # --------------------------------------------------------------------------------------
 # 9. No token surface anywhere on the package (F4 / SC-010) — asserted, not only grep-gated
 # --------------------------------------------------------------------------------------
+
+
+def test_no_token_counting_surface() -> None:
+    names = {*dir(prompting_press), *prompting_press.__all__}
+    assert not [n for n in names if "token" in n.lower() and "count" in n.lower()]
